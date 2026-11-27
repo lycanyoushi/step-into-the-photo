@@ -151,7 +151,11 @@ export class PrintTexture {
     this.ctx = this.patch.getContext('2d');
   }
 
-  apply(output, visitorLayer, rect, scale, live, treatment = '') {
+  // occluder is optional. The sRGB path draws the restored foreground after
+  // this runs, so it covers the grain by itself. The linear path composites
+  // everything first, so the grain has to be punched out where photograph
+  // pixels are back in front; they already carry the print's own grain.
+  apply(output, visitorLayer, rect, scale, live, treatment = '', occluder = null) {
     if (!this.photo || this.photo.fine < 0.65) return;
     const [x, y, w, h] = rect;
     if (w < PATCH || h < PATCH) return;
@@ -192,6 +196,10 @@ export class PrintTexture {
     ctx.fillRect(x, y, w, h);
     ctx.globalCompositeOperation = 'destination-in';
     ctx.drawImage(visitorLayer, x, y, w, h, x, y, w, h);
+    if (occluder) {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.drawImage(occluder, x, y, w, h, x, y, w, h);
+    }
     ctx.restore();
     output.save();
     output.globalCompositeOperation = 'source-atop';

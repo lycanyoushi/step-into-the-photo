@@ -58,6 +58,9 @@ const S = {
   frontExtra: null,
   mode: 'add',
   look: 'natural',
+  // 'srgb' is the Canvas 2D path this project shipped with. Default stays
+  // there so a comparison starts from the known result.
+  compositing: 'srgb',
   original: false,
   video: null,
   stream: null,
@@ -104,6 +107,7 @@ function render() {
     look,
     exposure: liveExposure,
     live: !!S.video,
+    compositing: S.compositing,
     ...liveScene.options(visitor)
   });
 }
@@ -964,6 +968,14 @@ function attach() {
       S.look = radio.value;
       view('composite');
     };
+  const blend = $('linear-blend');
+  if (blend) {
+    blend.checked = S.compositing === 'linear';
+    blend.onchange = () => {
+      S.compositing = blend.checked ? 'linear' : 'srgb';
+      view('composite');
+    };
+  }
   $('stamp').onclick = () => guarded(stamp);
   $('undo-stamp').onclick = () => guarded(undoStamp);
   $('record').onclick = () => guarded(beginRecording);

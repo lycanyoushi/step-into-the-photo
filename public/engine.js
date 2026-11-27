@@ -3,6 +3,7 @@ import { SceneDepth, visitorTransform, visitorPatch, depthAtSupport, contactShad
 import { drawReflection } from './reflection.js';
 import { PhotographicMatch, applyPhotographic } from './photographic.js';
 import { Harmony } from './harmony.js';
+import { LinearCompositor } from './linear-compositor.js';
 import { PrintTexture } from './print-texture.js';
 import {
   blurFilter,
@@ -31,6 +32,10 @@ const HARMONY = 0.9;
 // Without a measured light direction, a short soft shadow toward the viewer
 // reads as the pool of shade below a person under open sky.
 const OPEN_SHADE = { dx: 0.16, dy: 0.1, strength: 0.3, softness: 0.05 };
+// Which space the layers are blended in. 'srgb' is Canvas 2D, the original
+// behaviour, kept so the two can be compared on identical frames. 'linear'
+// routes the same layers through the WebGL2 compositor.
+export const COMPOSITING = ['srgb', 'linear'];
 
 export class SceneRenderer {
   constructor(outputCanvas) {
@@ -42,7 +47,24 @@ export class SceneRenderer {
     this.onUpdate = null;
     this.harmony = new Harmony(() => this.onUpdate?.());
     this.light = { ...OPEN_SHADE };
+    // Bumped whenever a layer's pixels change, so the compositor can skip
+    // re-uploading a plate or foreground that is still the one it holds.
+    this.sceneVersion = 0;
+    this.foregroundVersion = 0;
     this.resetMatch();
+  }
+
+  // Built on first use and remembered, including the failure, so a machine
+  // without WebGL2 falls back to Canvas 2D once rather than on every frame.
+  compositor() {
+    if (this.linearCompositor === undefined) {
+      try {
+        this.linearCompositor = LinearCompositor.supported ? new LinearCompositor() : null;
+      } catch {
+        this.linearCompositor = null;
+      }
+    }
+    return this.linearCompositor;
   }
 
   setScene(image) {
@@ -62,11 +84,14 @@ export class SceneRenderer {
     this.light = { ...OPEN_SHADE };
     this.sceneColors = measureColors(image);
     this.targetColors = this.sceneColors;
+    this.sceneVersion++;
+    this.foregroundVersion++;
     this.resetMatch();
   }
 
   setCleanPlate(image) {
     this.plate = image;
+    this.sceneVersion++;
   }
 
   setDepthMap(image) {
@@ -114,6 +139,7 @@ export class SceneRenderer {
 
   setForeground(mask) {
     this.foreground = null;
+    this.foregroundVersion++;
     this.harmony.invalidate();
     if (!mask || !this.scene) return;
     const { width, height } = this.output;
@@ -326,16 +352,40 @@ export class SceneRenderer {
       depth = null,
       grounded = false,
       reflection = false,
-      live = false
+      live = false,
+      compositing = 'srgb'
     } = {}
   ) {
     if (!this.scene) return;
     const w = this.output.width,
       h = this.output.height;
     const ctx = this.ctx;
+    const linear = compositing === 'linear' && this.compositor() !== null;
+    if (this.output.dataset) this.output.dataset.compositing = linear ? 'linear' : 'srgb';
     ctx.clearRect(0, 0, w, h);
     const background = mode === 'replace' && this.plate ? this.plate : this.scene;
-    ctx.drawImage(background, 0, 0, w, h);
+    // The linear path assembles the plate off-screen so the visitor and the
+    // restored foreground can be blended as light instead of as encoded
+    // values. Shadows belong on the plate: they darken the photograph, and
+    // the visitor is then composited over the result.
+    let plate = null;
+    let painter2d = ctx;
+    if (linear) {
+      this.plateLayer ??= makeCanvas();
+      resize(this.plateLayer, w, h);
+      plate = this.plateLayer;
+      painter2d = plate.getContext('2d');
+      painter2d.globalCompositeOperation = 'copy';
+      painter2d.drawImage(background, 0, 0, w, h);
+      painter2d.globalCompositeOperation = 'source-over';
+    } else {
+      ctx.drawImage(background, 0, 0, w, h);
+    }
+    // Set when a visitor layer is built, so the compose step below can run
+    // whether or not there is one. plateDirty records that a shadow was
+    // painted onto the plate this frame, which invalidates its upload token.
+    let painted = null;
+    let plateDirty = false;
     if (visitor) {
       const placement = { x, y, width, rotation, flip, exposure };
       const finish = look === 'natural';
@@ -378,8 +428,9 @@ export class SceneRenderer {
       if (cast) {
         // Shadows fall onto the photograph itself, in front of the visitor's
         // depth, so they are drawn before the occluded visitor layer.
-        if (finish) castShadow(ctx, visitor, mapping, this.light);
-        contactShadows(ctx, visitor, mapping, finish ? 1.25 : 1);
+        if (finish) castShadow(painter2d, visitor, mapping, this.light);
+        contactShadows(painter2d, visitor, mapping, finish ? 1.25 : 1);
+        plateDirty = linear;
       }
       // This canvas holds the live layer alone, so cutting a hole reveals the
       // clean plate in Replace mode as well as the original image in Add mode.
@@ -425,13 +476,44 @@ export class SceneRenderer {
         painter.drawImage(this.depthField.opacity(depth), 0, 0, w, h);
       }
       painter.restore();
-      if (rect[2] && rect[3]) ctx.drawImage(this.liveLayer, ...rect, ...rect);
-      if (finish && rect[2] && rect[3]) {
-        this.printTexture ??= new PrintTexture(this.scene, this.frame);
-        this.printTexture.apply(ctx, this.liveLayer, rect, mapping.scale, live, `${tone}/${exposure}`);
+      if (rect[2] && rect[3]) painted = { rect, scale: mapping.scale, finish };
+      if (!linear) {
+        if (painted) ctx.drawImage(this.liveLayer, ...rect, ...rect);
+        if (finish && painted) {
+          this.printTexture ??= new PrintTexture(this.scene, this.frame);
+          this.printTexture.apply(ctx, this.liveLayer, rect, mapping.scale, live, `${tone}/${exposure}`);
+        }
       }
     }
-    if (this.foreground) ctx.drawImage(this.foreground, 0, 0);
+    if (linear) {
+      // One pass: plate, then visitor, then the restored foreground, all as
+      // light. The plate is re-uploaded only when its pixels changed, which
+      // a cast shadow does on every frame.
+      this.linearCompositor.compose(ctx, {
+        plate,
+        plateToken: plateDirty ? null : `scene:${this.sceneVersion}:${mode}`,
+        visitor: painted ? this.liveLayer : null,
+        foreground: this.foreground,
+        foregroundToken: `fg:${this.foregroundVersion}`
+      });
+      if (painted?.finish) {
+        // Grain belongs to the print, so it goes on after the composite and
+        // only where the visitor is actually visible. The foreground is
+        // original photograph and already carries its own grain.
+        this.printTexture ??= new PrintTexture(this.scene, this.frame);
+        this.printTexture.apply(
+          ctx,
+          this.liveLayer,
+          painted.rect,
+          painted.scale,
+          live,
+          `${this.output.dataset?.tone ?? 'off'}/${exposure}`,
+          this.foreground
+        );
+      }
+    } else if (this.foreground) {
+      ctx.drawImage(this.foreground, 0, 0);
+    }
   }
 }
 

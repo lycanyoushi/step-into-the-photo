@@ -34,6 +34,12 @@ Whatever spot the prompt selects, the same four steps make the visitor belong th
 - **Edges, focus and shadow.** The visitor is softened to the width of the sharpest edges the photograph has at that depth, receives a rim of light from what is behind them, and casts a soft shadow whose direction and depth are read from the shadows beside the photographed people. Scene depth, sharpened along the photograph’s own edges, decides what stands in front.
 - **Grain.** The studio samples smooth areas of the scene and visitor at their displayed size. When the scene has measurably more grain, it adds fine luminance variations inside the visible visitor and keeps the pattern steady during live motion.
 
+### Blending space
+
+Canvas 2D blends the values it stores, which are roughly the 1/2.2 power of the light they stand for, so a partly covered pixel comes out too dark. Finish → **Composite in linear light** routes the same layers through a WebGL2 pass that decodes to linear, composites, and encodes once at the end. Both paths are kept so the same frame can be rendered either way.
+
+The size of the error depends on the contrast the matte is straddling: 60 levels out of 255 at a half-covered pixel between white and black, 73 at the worst combination, about 18 across a lit face against a dark interior, and only a few across a low-contrast edge. A fully opaque pixel is identical under both paths, so this changes soft edges only, which is where hair, glasses and any softened outline live. `tests/test_linear_compositor.mjs` states those figures as assertions and `tests/browser_linear_compositing.py` checks the shader agrees with them.
+
 Finish → **Blend into the photograph** is this method and is the default. The earlier treatments remain for comparison. Without PyTorch or the harmonization weights, the studio falls back to the exposure and white-balance estimate at the visitor’s position.
 
 ### Set up another machine
@@ -90,6 +96,8 @@ The backend checks run with `python -m unittest discover -s tests`. Browser chec
 ```powershell
 $env:BROWSER_CHANNEL = 'msedge'
 python tests/browser_engine.py
+python tests/browser_linear_compositing.py
+node tests/test_linear_compositor.mjs
 python tests/check_pose_browser.py
 python tests/browser_study.py
 python tests/browser_timing.py
