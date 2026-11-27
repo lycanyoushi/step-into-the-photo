@@ -1,5 +1,6 @@
 import { SceneRenderer } from './engine.js';
 import { PersonCutout } from './media.js';
+import { matting } from './band-matte.js';
 import {
   createPoseRig,
   padForPose,
@@ -378,6 +379,17 @@ async function newPerson(file) {
     notify(e.message, true);
     editMask('source');
   }
+}
+// A live frame is cut again on its next tick, so the matting switch shows
+// there immediately. A still photograph was cut once when it was opened.
+// Placement is kept so the two mattes can be compared in the same position.
+async function recutPerson() {
+  if (!S.raw || S.sourceMask) return;
+  notify('Separating the person from the photograph…');
+  const cutter = new PersonCutout({ photographic: true });
+  const cut = describeStill(trim(await cutter.frame(S.raw)));
+  ingestPhoto(S.raw, S.sourceName, cut, null, false);
+  facts('Recut the photograph with ' + cutter.method + '.');
 }
 async function openCamera(photographic) {
   if (!navigator.mediaDevices?.getUserMedia)
@@ -974,6 +986,15 @@ function attach() {
     blend.onchange = () => {
       S.compositing = blend.checked ? 'linear' : 'srgb';
       view('composite');
+    };
+  }
+  const band = $('band-matte');
+  if (band) {
+    band.checked = matting.mode === 'band';
+    band.onchange = () => {
+      matting.mode = band.checked ? 'band' : 'colorline';
+      if (S.raw && !S.sourceMask) guarded(recutPerson);
+      else view('composite');
     };
   }
   $('stamp').onclick = () => guarded(stamp);

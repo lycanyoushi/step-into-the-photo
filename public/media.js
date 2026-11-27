@@ -1,6 +1,7 @@
 import { dimensions, makeCanvas, maskToAlpha, resize } from './canvas.js';
 import { LiveMatte, floorSupport, subjectExtent, refineCameraEdge, featherCategories } from './live-matte.js';
 import { MatteMotion } from './matte-motion.js';
+import { bandMatte, fineCategories, matting } from './band-matte.js';
 
 const vendor = new URL('./vendor/mediapipe/', import.meta.url);
 let modelPromise, detailPromise;
@@ -64,6 +65,7 @@ export class PersonCutout {
     this.source = null;
     this.hasAlpha = null;
     this.method = null;
+    this.band = null;
   }
 
   async frame(source, { mask = null, mirror = false, time = undefined } = {}) {
@@ -164,6 +166,17 @@ export class PersonCutout {
         featherCategories(labels, foreground.width, foreground.height, this.background);
         confidence = this.background;
         if (useMotion) anchorPixels = confidence;
+        if (matting.mode === 'band') {
+          // Which class an edge belongs to, kept at model resolution. A
+          // predicted frame has no fresh labels and reuses this map, exactly as
+          // it reuses the anchor it was extrapolated from.
+          if (this.detailMap?.length !== labels.length) {
+            this.detailMap = new Float32Array(labels.length);
+          }
+          fineCategories(labels, foreground.width, foreground.height, this.detailMap);
+          this.detailWidth = foreground.width;
+          this.detailHeight = foreground.height;
+        }
       } else confidence = foreground.getAsFloat32Array();
       resize(this.modelMask, foreground.width, foreground.height);
       const maskCtx = this.modelMask.getContext('2d');
@@ -297,7 +310,15 @@ export class PersonCutout {
       maskCtx.drawImage(this.modelMask, 0, 0, w, h);
       const mask = maskCtx.getImageData(box.x, box.y, box.width, box.height);
       const donor = ctx.getImageData(box.x, box.y, box.width, box.height);
-      refineCameraEdge(donor, mask.data, w / this.modelMask.width);
+      const upsampled = w / this.modelMask.width;
+      // Widen the uncertain band where the model says hair, solve coverage
+      // there against the camera pixels, and hand the result on as the prior.
+      // refineCameraEdge still owns color.
+      this.band =
+        matting.mode === 'band' && this.detailMap
+          ? bandMatte(donor, mask.data, upsampled, this.detailMap, this.detailWidth, this.detailHeight)
+          : null;
+      refineCameraEdge(donor, mask.data, upsampled);
       ctx.clearRect(0, 0, w, h);
       ctx.putImageData(donor, box.x, box.y);
       if (useMotion && !prediction && (this.detailFrames ?? 0) > 2 && Math.max(w, h) > 640) {
@@ -306,7 +327,7 @@ export class PersonCutout {
         this.lateDetail = performance.now() - started > 54 ? (this.lateDetail || 0) + 1 : 0;
         if (this.lateDetail >= 4) this.detailLimit = 640;
       }
-      this.method = detailed ? 'MediaPipe multiclass' : 'MediaPipe';
+      this.method = (detailed ? 'MediaPipe multiclass' : 'MediaPipe') + (this.band ? ' + band matte' : '');
       return this.output;
     }
     ctx.save();

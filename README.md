@@ -40,6 +40,16 @@ Canvas 2D blends the values it stores, which are roughly the 1/2.2 power of the 
 
 The size of the error depends on the contrast the matte is straddling: 60 levels out of 255 at a half-covered pixel between white and black, 73 at the worst combination, about 18 across a lit face against a dark interior, and only a few across a low-contrast edge. A fully opaque pixel is identical under both paths, so this changes soft edges only, which is where hair, glasses and any softened outline live. `tests/test_linear_compositor.mjs` states those figures as assertions and `tests/browser_linear_compositing.py` checks the shader agrees with them.
 
+### Edge matting
+
+The segmenter runs at 256 square, so its edge arrives upsampled and soft by the same few pixels whatever it crosses: a sleeve and a head of hair are treated alike. The multiclass model already labels hair and accessories apart from skin and clothing, and that label was being discarded. Finish → **Widen the band at hair** keeps it, widens the uncertain band to 3.4 model pixels at hair and 2.2 at an accessory while leaving skin and clothing at about one, and then solves coverage inside that band against the camera pixels with a guided filter. Only the band is written, so a pixel the model was sure about keeps exactly the coverage the baseline gave it.
+
+Two details matter more than the filter itself. Guided feathering is posed with a binary mask, and handing the filter the model's own ramp instead asks it to preserve a softness that came from upsampling rather than from the picture — it answers with a halo at about three quarters contrast. And one pass is not enough: the hard decision calls a faint strand background, so the first pass's own fit is what tells the second pass the strand was there. On a synthetic hairline with one-pixel strands reaching eighteen pixels into a textured room, coverage on a strand goes from 0.07 under the model's ramp to 0.60 after one pass, 0.79 after two and 0.87 after three, while the gaps between the strands stay below 0.03. Two passes is the shipped setting.
+
+The fit is computed at quarter scale and applied at full scale, which is the fast guided filter, and the two coefficients are interpolated only inside the band. That costs about 21 ms per frame at 520×700 on this laptop — 9 ms for the trimap and 12 ms for two passes — against 56 ms for the exact filter at full scale, which also scored worse on the same hairline because the averaged statistics condition the fit better.
+
+This affects the camera matte only. A photograph isolated with the SAM outline short-circuits before this runs, and the rim that path leaves is the erosion in `engine.js` that the next step removes. Colour decontamination is still `refineCameraEdge`'s, so this switch changes coverage and nothing else; the widened part of the band is beyond that function's reach for colour until then. `tests/test_band_matte.mjs` states the figures above as assertions and `tests/browser_band_matte.py` confirms the model really does label hair on a studio frame, that the band runs in the live path, and that nothing outside the band moves.
+
 Finish → **Blend into the photograph** is this method and is the default. The earlier treatments remain for comparison. Without PyTorch or the harmonization weights, the studio falls back to the exposure and white-balance estimate at the visitor’s position.
 
 ### Set up another machine
@@ -98,6 +108,8 @@ $env:BROWSER_CHANNEL = 'msedge'
 python tests/browser_engine.py
 python tests/browser_linear_compositing.py
 node tests/test_linear_compositor.mjs
+python tests/browser_band_matte.py
+node tests/test_band_matte.mjs
 python tests/check_pose_browser.py
 python tests/browser_study.py
 python tests/browser_timing.py
