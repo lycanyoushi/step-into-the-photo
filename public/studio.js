@@ -3,6 +3,7 @@ import { PersonCutout } from './media.js';
 import { matting } from './band-matte.js';
 import { unmixing } from './foreground-estimate.js';
 import { imaging } from './imaging-profile.js';
+import { optics } from './optics.js';
 import {
   createPoseRig,
   padForPose,
@@ -997,6 +998,18 @@ function attach() {
       matting.mode = band.checked ? 'band' : 'colorline';
       if (S.raw && !S.sourceMask) guarded(recutPerson);
       else view('composite');
+    };
+  }
+  const forward = $('forward-optics');
+  if (forward) {
+    forward.checked = optics.mode === 'full';
+    forward.onchange = () => {
+      optics.mode = forward.checked ? 'full' : 'simple';
+      // Grain and focus are measured per placement and cached, so the cache
+      // has to go for the switch to show on a still frame.
+      if (renderer.printTexture) renderer.printTexture.sample = null;
+      renderer.visitorFocus = null;
+      view('composite');
     };
   }
   const isp = $('undo-isp');

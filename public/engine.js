@@ -7,6 +7,7 @@ import { LinearCompositor } from './linear-compositor.js';
 import { PrintTexture } from './print-texture.js';
 import { unmixEdge, unmixing } from './foreground-estimate.js';
 import { guidedAlpha, BACKGROUND, FOREGROUND, UNKNOWN } from './band-matte.js';
+import { discDefocus, discRadiusForSigma, optics } from './optics.js';
 import {
   blurFilter,
   canFilter,
@@ -464,9 +465,26 @@ export class SceneRenderer {
         painter.clip();
       }
       if (reflect) drawReflection(painter, layer, placement, visitor.floorContact);
-      if (soften) painter.filter = blurFilter(soften);
+      // A lens out of focus convolves with its aperture, not with a
+      // Gaussian: it holds contrast almost to the edge of the circle of
+      // confusion and then stops. A disc of radius 2*sigma has the same width
+      // as the Gaussian it replaces, so the measured amount is honoured.
+      const aperture = soften > 0 && optics.mode === 'full';
+      this.defocus = aperture ? { sigma: soften, radius: discRadiusForSigma(soften) } : null;
+      if (soften && !aperture) painter.filter = blurFilter(soften);
       drawVisitor(painter, layer, placement, w, h);
       painter.filter = 'none';
+      if (aperture && rect[2] > 1 && rect[3] > 1) {
+        const region = painter.getImageData(...rect);
+        discDefocus(region, discRadiusForSigma(soften));
+        this.defocusPatch ??= makeCanvas();
+        resize(this.defocusPatch, rect[2], rect[3]);
+        this.defocusPatch.getContext('2d').putImageData(region, 0, 0);
+        // Through clearRect and drawImage rather than putImageData, which
+        // ignores the clip that keeps this inside a mounted print's picture area.
+        painter.clearRect(...rect);
+        painter.drawImage(this.defocusPatch, rect[0], rect[1]);
+      }
       if (finish) {
         const bodyHeight = (visitor.foregroundBounds?.height || dimensions(visitor)[1]) * mapping.scale;
         lightWrap(painter, background, rect, clamp(0.014 * bodyHeight, 1.4, 8), 0.6);
@@ -495,7 +513,13 @@ export class SceneRenderer {
         if (painted) ctx.drawImage(this.liveLayer, ...rect, ...rect);
         if (finish && painted) {
           this.printTexture ??= new PrintTexture(this.scene, this.frame);
-          this.printTexture.apply(ctx, this.liveLayer, rect, mapping.scale, live, `${tone}/${exposure}`);
+          const treatment = `${tone}/${exposure}`;
+          this.grain =
+            optics.mode === 'full'
+              ? this.printTexture.applyDensity(ctx, this.liveLayer, rect, mapping.scale, live, treatment)
+              : null;
+          if (!this.grain)
+            this.printTexture.apply(ctx, this.liveLayer, rect, mapping.scale, live, treatment);
         }
       }
     }
@@ -515,15 +539,29 @@ export class SceneRenderer {
         // only where the visitor is actually visible. The foreground is
         // original photograph and already carries its own grain.
         this.printTexture ??= new PrintTexture(this.scene, this.frame);
-        this.printTexture.apply(
-          ctx,
-          this.liveLayer,
-          painted.rect,
-          painted.scale,
-          live,
-          `${this.output.dataset?.tone ?? 'off'}/${exposure}`,
-          this.foreground
-        );
+        const treatment = `${this.output.dataset?.tone ?? 'off'}/${exposure}`;
+        this.grain =
+          optics.mode === 'full'
+            ? this.printTexture.applyDensity(
+                ctx,
+                this.liveLayer,
+                painted.rect,
+                painted.scale,
+                live,
+                treatment,
+                this.foreground
+              )
+            : null;
+        if (!this.grain)
+          this.printTexture.apply(
+            ctx,
+            this.liveLayer,
+            painted.rect,
+            painted.scale,
+            live,
+            treatment,
+            this.foreground
+          );
       }
     } else if (this.foreground) {
       ctx.drawImage(this.foreground, 0, 0);

@@ -76,6 +76,18 @@ Two honest limits. The estimate assumes a one-pixel radius, so a camera that sha
 
 `PhotoProfile` in the same module measures the other chain: the photograph's black and white points in radiance, its own cast, and the power law through its median, which is the simplest curve that inverts in closed form. It corrects nothing — it is the description the forward model reads. `tests/test_imaging_profile.mjs` states the figures above as assertions and `tests/browser_undo_isp.py` checks the switch reaches the live matte and rewrites colour without disturbing coverage.
 
+### Forward imaging
+
+Having undone the webcam's chain, put the visitor through the photograph's. Two parts of it leave a signature a viewer reads immediately.
+
+**Defocus.** A lens out of focus does not blur with a Gaussian; it convolves with the shape of its aperture, which is close enough to a disc. The two are not interchangeable: a Gaussian of equal width leaves a soft shoulder on every edge, where a disc holds contrast almost to the edge of the circle of confusion and then stops. Finish → **Defocus and grain as the photograph made them** convolves with a disc of radius `2σ`, which has the same second moment as the Gaussian it replaces, so the amount already measured from the photograph's own edges is honoured. It runs premultiplied and in linear light, because defocus is a sum of light: on a white-to-black step the two differ by 56 levels, and the result lands within 2 of the value the disc's own geometry predicts. A point of light becomes a uniform plateau with a hard rim — 441 pixels covered against a disc area of 441, every one carrying the same value — which is what a Gaussian cannot do.
+
+**Grain.** Film grain is not noise of one amplitude. It is a count of developed crystals, so its variance depends on how exposed the emulsion was: strong in the midtones, vanishing where the negative is clear and where it is saturated. Modelling it as a Boolean model of grains, after Newson, Delon and Galerne, makes the local indicator Bernoulli at probability `u`, so the standard deviation goes as `√(u(1−u))`. The project already assumed a density dependence — a triangle with a floor at 0.36, divided out inside `patchStats` — so what this changes is an assumed shape for a measured one. The amplitude is fitted from the photograph's own patches, every flat patch rather than the quietest 60%, since the quietest are preferentially the shadows and highlights the curve is about.
+
+The empirical answer is that no single shape wins. Across the twenty library photographs, eighteen yield a curve, and of those the triangle fits eight best, the Boolean model six, and four have no measurable dependence at all. Some are emphatic: `spacelab-crew` fits the triangle at R² 0.95 while the Boolean model manages 0.56, and `grace-hopper` rejects both so firmly (−2.4 and −10.4) that flat is plainly right. Others are marginal. That spread is the argument for fitting per photograph rather than committing to one model, and the fit is selected on residual rather than R², because a photograph with no density dependence has no variation for R² to be a fraction of — the flat case is exactly the one the usual measure is undefined on, and it is a real answer rather than a tie.
+
+One honest limit, found by testing rather than assumed: the defocus half rarely engages on this library. Every scene in it has edges sharper than an upscaled webcam frame, so the correct action is to do nothing, and that is what happens — on `spacelab-crew` the print measures 0.57 px against the visitor's 0.81. The browser check therefore demonstrates the disc against a deliberately softened print, where it convolves with a radius of 4.02 for the 2.01 px of Gaussian it replaces. `tests/test_optics.mjs` states the synthetic figures as assertions and `tests/browser_forward_optics.py` reports the fit for every library scene and checks both halves engage where they apply.
+
 Finish → **Blend into the photograph** is this method and is the default. The earlier treatments remain for comparison. Without PyTorch or the harmonization weights, the studio falls back to the exposure and white-balance estimate at the visitor’s position.
 
 ### Set up another machine
@@ -140,6 +152,8 @@ python tests/browser_foreground_unmix.py
 node tests/test_foreground_estimate.mjs
 python tests/browser_undo_isp.py
 node tests/test_imaging_profile.mjs
+python tests/browser_forward_optics.py
+node tests/test_optics.mjs
 python tests/check_pose_browser.py
 python tests/browser_study.py
 python tests/browser_timing.py

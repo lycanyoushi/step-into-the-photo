@@ -1,4 +1,5 @@
 import { dimensions, makeCanvas } from './canvas.js';
+import { applyGrain, fitGrainDensity } from './optics.js';
 
 // Read small patches at the photograph's working resolution. Resizing the
 // whole photo to estimate noise would erase the very detail we want to match.
@@ -69,7 +70,16 @@ function patchStats(rgba, stride, start) {
   const fine =
     Math.sqrt(fineDetail.reduce((s, v) => s + Math.min(v, limit) ** 2, 0) / fineDetail.length) / 0.955;
   const midtone = Math.max(0.36, Math.min(mean, 255 - mean) / 127.5);
-  return { fine: fine / midtone, flat, correlation: clamp((cx + cy) / 2, 0, 0.65) };
+  // `fine` is divided by an assumed triangular density dependence. `raw` is
+  // the amplitude before that assumption, and `mean` the level it was measured
+  // at, which is what lets the dependence be fitted rather than presumed.
+  return {
+    fine: fine / midtone,
+    raw: fine,
+    mean,
+    flat,
+    correlation: clamp((cx + cy) / 2, 0, 0.65)
+  };
 }
 
 function measure(image, [left, top, width, height], donor = false) {
@@ -100,7 +110,15 @@ function measure(image, [left, top, width, height], donor = false) {
   candidates.sort((a, b) => a.fine - b.fine);
   // The quieter half resists small patches of hair, seams and foliage.
   const flat = candidates.slice(0, Math.ceil(0.6 * candidates.length));
-  return { fine: median(flat.map((p) => p.fine)), correlation: median(flat.map((p) => p.correlation)) };
+  // The quietest 60% are the right sample for one amplitude, but the wrong one
+  // for a curve: they are preferentially the patches where grain is weakest,
+  // which is exactly the shadows and highlights the curve is about. So every
+  // flat patch is carried out for the fit.
+  return {
+    fine: median(flat.map((p) => p.fine)),
+    correlation: median(flat.map((p) => p.correlation)),
+    patches: candidates
+  };
 }
 
 function grainTile(sigma, correlation) {
@@ -149,16 +167,70 @@ export class PrintTexture {
     ]);
     this.patch = makeCanvas();
     this.ctx = this.patch.getContext('2d');
+    // What this photograph's grain does with density, fitted from the same
+    // patches rather than assumed. Null when too few flat patches survived.
+    this.density = this.photo?.patches ? fitGrainDensity(this.photo.patches) : null;
+    this.gate = null;
+  }
+
+  // Grain whose amplitude follows the local exposure, rather than one
+  // amplitude over the whole visitor shaped by whatever the overlay blend
+  // happens to do with it.
+  //
+  // The overlay blend the other path uses is itself midtone-weighted, so the
+  // comparison is not between a density model and none; it is between the
+  // blend mode's shape and the one measured off the photograph.
+  applyDensity(output, visitorLayer, rect, scale, live, treatment = '', occluder = null) {
+    if (!this.photo || this.photo.fine < 0.65) return null;
+    const [x, y, w, h] = rect;
+    if (w < PATCH || h < PATCH) return null;
+    const sigma = this.strengthFor(visitorLayer, rect, scale, live, treatment);
+    if (sigma < 1) return null;
+    const shape = this.density?.shape;
+    if (!shape) return null;
+    // Where the visitor is actually visible: their own coverage, less
+    // whatever the photograph has put back in front of them.
+    this.gate ??= makeCanvas();
+    if (this.gate.width < w) this.gate.width = w;
+    if (this.gate.height < h) this.gate.height = h;
+    const gate = this.gate.getContext('2d', { willReadFrequently: true });
+    gate.save();
+    gate.globalCompositeOperation = 'copy';
+    gate.drawImage(visitorLayer, x, y, w, h, 0, 0, w, h);
+    if (occluder) {
+      gate.globalCompositeOperation = 'destination-out';
+      gate.drawImage(occluder, x, y, w, h, 0, 0, w, h);
+    }
+    gate.restore();
+    const coverage = gate.getImageData(0, 0, w, h).data;
+    const region = output.getImageData(x, y, w, h);
+    const data = region.data;
+    const opacity = new Uint8ClampedArray(w * h);
+    for (let i = 0; i < w * h; i++) {
+      opacity[i] = data[4 * i + 3];
+      data[4 * i + 3] = coverage[4 * i + 3];
+    }
+    // Fixed in photograph coordinates, so the grain does not crawl as the
+    // visitor moves, exactly as the repeating tile does not.
+    const report = applyGrain(region, {
+      sigma,
+      correlation: this.photo.correlation,
+      shape,
+      seed: 11473 + 131 * ((x & 1023) + 1024 * (y & 1023))
+    });
+    for (let i = 0; i < w * h; i++) data[4 * i + 3] = opacity[i];
+    output.putImageData(region, x, y);
+    return { ...report, model: this.density.model, fit: this.density.fit };
   }
 
   // occluder is optional. The sRGB path draws the restored foreground after
   // this runs, so it covers the grain by itself. The linear path composites
   // everything first, so the grain has to be punched out where photograph
   // pixels are back in front; they already carry the print's own grain.
-  apply(output, visitorLayer, rect, scale, live, treatment = '', occluder = null) {
-    if (!this.photo || this.photo.fine < 0.65) return;
+  // How much grain the visitor is missing, in stored levels. Shared by both
+  // ways of putting it back.
+  strengthFor(visitorLayer, rect, scale, live, treatment) {
     const [x, y, w, h] = rect;
-    if (w < PATCH || h < PATCH) return;
     const key = `${Math.round(24 * Math.log2(scale))}/${treatment}`;
     const now = performance.now();
     const moved = !live && (x !== this.sample?.x || y !== this.sample?.y);
@@ -173,7 +245,14 @@ export class PrintTexture {
         sigma = this.sample.sigma * 0.65 + sigma * 0.35;
       this.sample = { at: now, key, x, y, sigma, valid: !!donor };
     }
-    const sigma = Math.round(this.sample.sigma * 2) / 2;
+    return Math.round(this.sample.sigma * 2) / 2;
+  }
+
+  apply(output, visitorLayer, rect, scale, live, treatment = '', occluder = null) {
+    if (!this.photo || this.photo.fine < 0.65) return;
+    const [x, y, w, h] = rect;
+    if (w < PATCH || h < PATCH) return;
+    const sigma = this.strengthFor(visitorLayer, rect, scale, live, treatment);
     if (sigma < 1) return;
     if (!this.pattern || this.strength !== sigma) {
       this.pattern = this.ctx.createPattern(grainTile(sigma, this.photo.correlation), 'repeat');
