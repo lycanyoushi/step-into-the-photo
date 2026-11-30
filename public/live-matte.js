@@ -98,8 +98,14 @@ export function featherCategories(labels, w, h, background) {
 // At an uncertain edge, the camera pixel is a mixture of foreground and the
 // old room. Sample either side along the matte normal and solve for coverage
 // against the actual camera colors. Similar colors retain the model's alpha.
-export function refineCameraEdge(image, mask, scale) {
+//
+// `color` chooses who removes the room from the pixel's own color. 'sample'
+// pulls it toward the one foreground sample found along the normal, here.
+// Anything else leaves the color alone for a separate estimate to do it, and
+// only coverage is written. Coverage is computed identically either way.
+export function refineCameraEdge(image, mask, scale, { color = 'sample' } = {}) {
   const { width: w, height: h, data: pixels } = image;
+  const pull = color === 'sample';
   const step = Math.max(1, Math.round(scale));
   const reach = Math.max(3, 4 * scale);
   for (let y = 0, i = 0; y < h; y++) {
@@ -142,6 +148,7 @@ export function refineCameraEdge(image, mask, scale) {
       const trust = (0.92 * energy) / (energy + 550 + 12 * residual);
       const alpha = prior / 255 + trust * (projection - prior / 255);
       pixels[i + 3] = 255 * alpha;
+      if (!pull) continue;
       const decontaminate = (1 - alpha) * trust * 0.82;
       pixels[i] += decontaminate * (pixels[fi] - pixels[i]);
       pixels[i + 1] += decontaminate * (pixels[fi + 1] - pixels[i + 1]);

@@ -1,6 +1,7 @@
 import { SceneRenderer } from './engine.js';
 import { PersonCutout } from './media.js';
 import { matting } from './band-matte.js';
+import { unmixing } from './foreground-estimate.js';
 import {
   createPoseRig,
   padForPose,
@@ -993,6 +994,18 @@ function attach() {
     band.checked = matting.mode === 'band';
     band.onchange = () => {
       matting.mode = band.checked ? 'band' : 'colorline';
+      if (S.raw && !S.sourceMask) guarded(recutPerson);
+      else view('composite');
+    };
+  }
+  const unmix = $('unmix-foreground');
+  if (unmix) {
+    unmix.checked = unmixing.mode === 'multilevel';
+    unmix.onchange = () => {
+      unmixing.mode = unmix.checked ? 'multilevel' : 'sample';
+      // The photograph's own foreground layer is cut from the scene once, so
+      // it has to be rebuilt for the switch to show on an occluding subject.
+      renderer.setForeground(S.mode === 'replace' ? S.frontExtra : S.foreground);
       if (S.raw && !S.sourceMask) guarded(recutPerson);
       else view('composite');
     };

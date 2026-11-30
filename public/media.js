@@ -2,6 +2,7 @@ import { dimensions, makeCanvas, maskToAlpha, resize } from './canvas.js';
 import { LiveMatte, floorSupport, subjectExtent, refineCameraEdge, featherCategories } from './live-matte.js';
 import { MatteMotion } from './matte-motion.js';
 import { bandMatte, fineCategories, matting } from './band-matte.js';
+import { unmixEdge, unmixing } from './foreground-estimate.js';
 
 const vendor = new URL('./vendor/mediapipe/', import.meta.url);
 let modelPromise, detailPromise;
@@ -66,6 +67,7 @@ export class PersonCutout {
     this.hasAlpha = null;
     this.method = null;
     this.band = null;
+    this.unmix = null;
   }
 
   async frame(source, { mask = null, mirror = false, time = undefined } = {}) {
@@ -313,12 +315,16 @@ export class PersonCutout {
       const upsampled = w / this.modelMask.width;
       // Widen the uncertain band where the model says hair, solve coverage
       // there against the camera pixels, and hand the result on as the prior.
-      // refineCameraEdge still owns color.
+      // Coverage only; color is settled after it, by one of two methods.
       this.band =
         matting.mode === 'band' && this.detailMap
           ? bandMatte(donor, mask.data, upsampled, this.detailMap, this.detailWidth, this.detailHeight)
           : null;
-      refineCameraEdge(donor, mask.data, upsampled);
+      refineCameraEdge(donor, mask.data, upsampled, { color: unmixing.mode });
+      // Every mixed pixel now has a settled coverage, so the two colors behind
+      // it can be separated at once, including the part of the widened band that
+      // the single-sample pull declines to touch.
+      this.unmix = unmixing.mode === 'multilevel' ? unmixEdge(donor) : null;
       ctx.clearRect(0, 0, w, h);
       ctx.putImageData(donor, box.x, box.y);
       if (useMotion && !prediction && (this.detailFrames ?? 0) > 2 && Math.max(w, h) > 640) {
@@ -327,7 +333,10 @@ export class PersonCutout {
         this.lateDetail = performance.now() - started > 54 ? (this.lateDetail || 0) + 1 : 0;
         if (this.lateDetail >= 4) this.detailLimit = 640;
       }
-      this.method = (detailed ? 'MediaPipe multiclass' : 'MediaPipe') + (this.band ? ' + band matte' : '');
+      this.method =
+        (detailed ? 'MediaPipe multiclass' : 'MediaPipe') +
+        (this.band ? ' + band matte' : '') +
+        (this.unmix ? ' + unmixed' : '');
       return this.output;
     }
     ctx.save();

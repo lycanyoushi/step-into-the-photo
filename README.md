@@ -48,7 +48,21 @@ Two details matter more than the filter itself. Guided feathering is posed with 
 
 The fit is computed at quarter scale and applied at full scale, which is the fast guided filter, and the two coefficients are interpolated only inside the band. That costs about 21 ms per frame at 520×700 on this laptop — 9 ms for the trimap and 12 ms for two passes — where the same work with the fit at full scale costs 65 ms, 56 ms of it in the filter. The reduced fit also scored better on the same hairline, because averaging the statistics conditions it better.
 
-This affects the camera matte only. A photograph isolated with the SAM outline short-circuits before this runs, and the rim that path leaves is the erosion in `engine.js` that the next step removes. Colour decontamination is still `refineCameraEdge`'s, so this switch changes coverage and nothing else; the widened part of the band is beyond that function's reach for colour until then. `tests/test_band_matte.mjs` states the figures above as assertions and `tests/browser_band_matte.py` confirms the model really does label hair on a studio frame, that the band runs in the live path, and that nothing outside the band moves.
+This affects the camera matte only. A photograph isolated with the SAM outline short-circuits before this runs; **Unmix the edge colour** below is what serves that path. This switch changes coverage and nothing else, leaving colour to whichever of the two colour methods is selected. `tests/test_band_matte.mjs` states the figures above as assertions and `tests/browser_band_matte.py` confirms the model really does label hair on a studio frame, that the band runs in the live path, and that nothing outside the band moves.
+
+### Edge colour
+
+A partly covered pixel holds one recorded colour standing for two things: the visitor, and the room that was behind them. Composite it over a new photograph and the old room travels with it, which is the dark rim around hair and the pale halo along a softened outline. The shipped treatment pulls such a pixel toward the single clean foreground sample it finds along the matte normal. That works where there is one to find, and declines to act otherwise — it requires a neighbour at over 92% coverage, a neighbour under 8%, and enough colour difference between them, so the thin strands the widened band just recovered are exactly what it skips.
+
+Finish → **Unmix the edge colour** solves for both colours instead. `I = aF + (1-a)B` is three equations in six unknowns, so the shortfall is made up by assuming F and B each vary smoothly, coupled most strongly across a step in coverage — which is where the pixel's own colour says least about either. It is solved coarse to fine, so the body's colour reaches the tip of a strand in a few sweeps rather than in as many sweeps as the strand is long. This is the multi-level scheme of Germer, Uelwer, Conrad and Harmeling (ICPR 2020), as in pymatting's `estimate_foreground_ml`, with a bilinear rather than nearest prolongation.
+
+On composites whose two colours are known, the error at a mixed pixel falls from about 50 of 255 per channel to 5.3 on a soft outline, and from 46 to 16.6 on hair. The hair figure is the honest limit of the method: a one-pixel strand at half coverage contributes only half its own colour to what was recorded, so its neighbours outvote it, and strand interiors six pixels out improve only from 45 to 32. That is the correct trade — it is what makes a strand come out hair-coloured rather than room-coloured — but it is not a reconstruction. Recomposing `aF + (1-a)B` returns the recorded pixel to within 0.32 of 255 on a soft outline and 6.9 on hair, which measures directly how far the smoothness assumption had to override the evidence.
+
+Only a genuine mixture is rewritten, so an opaque pixel keeps the colour the baseline gave it. Sweeping only the pixels whose coverage is not already settled is exact rather than an approximation: a pixel whose four neighbours share its coverage has a closed form, and skipping it changes no mixed pixel's estimate by more than 0.005 of 255. It is also where the cost is — not in the solve, which is about 8 ms, but in interpolating two colour planes over every pixel of every level. Restricting that brings 520×700 from 74 ms to 20 ms.
+
+The same switch replaces the erosion on the photograph's own foreground layer. A selection outline usually takes a thin rim of the room with it, and those rim pixels are whole room rather than a mixture, so no colour method recovers a subject from them — the erosion was covering a coverage error, not a colour one. Instead the outline's neighbourhood becomes an uncertain band and the photograph decides where inside it the edge falls, reusing the guided fit above, after which the rim holds a real mixture that can be unmixed. On a disc of radius 60 outlined at 62, the erosion leaves the half-covered contour 2.5 px out; matting it lands 0.5 px out, and the room the layer carries at usable coverage goes from 233 pixels to none.
+
+`tests/test_foreground_estimate.mjs` states these figures as assertions and `tests/browser_foreground_unmix.py` checks both paths in the app. One thing it records rather than asserts away: the shipped path writes each decontaminated colour back into the buffer it is still scanning, so a later pixel fits its colour line against neighbours already altered and its coverage is order dependent. The unmixed path writes no colour during that sweep, so the two disagree on about a tenth of a percent of mixed pixels.
 
 Finish → **Blend into the photograph** is this method and is the default. The earlier treatments remain for comparison. Without PyTorch or the harmonization weights, the studio falls back to the exposure and white-balance estimate at the visitor’s position.
 
@@ -110,6 +124,8 @@ python tests/browser_linear_compositing.py
 node tests/test_linear_compositor.mjs
 python tests/browser_band_matte.py
 node tests/test_band_matte.mjs
+python tests/browser_foreground_unmix.py
+node tests/test_foreground_estimate.mjs
 python tests/check_pose_browser.py
 python tests/browser_study.py
 python tests/browser_timing.py

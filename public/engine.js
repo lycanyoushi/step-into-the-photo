@@ -5,6 +5,8 @@ import { PhotographicMatch, applyPhotographic } from './photographic.js';
 import { Harmony } from './harmony.js';
 import { LinearCompositor } from './linear-compositor.js';
 import { PrintTexture } from './print-texture.js';
+import { unmixEdge, unmixing } from './foreground-estimate.js';
+import { guidedAlpha, BACKGROUND, FOREGROUND, UNKNOWN } from './band-matte.js';
 import {
   blurFilter,
   canFilter,
@@ -144,10 +146,22 @@ export class SceneRenderer {
     if (!mask || !this.scene) return;
     const { width, height } = this.output;
     const foreground = makeCanvas(width, height);
-    const ctx = foreground.getContext('2d');
+    const wanted = unmixing.mode === 'multilevel' && canFilter;
+    const ctx = foreground.getContext('2d', { willReadFrequently: wanted });
     ctx.drawImage(this.scene, 0, 0, width, height);
-    ctx.globalCompositeOperation = 'destination-in';
-    ctx.drawImage(insetMask(mask, width, height), 0, 0);
+    const layer = wanted ? ctx.getImageData(0, 0, width, height) : null;
+    const matted = layer ? matteOutline(mask, layer.data, width, height) : null;
+    this.foregroundMatte = matted && { unknown: matted.unknown, reach: matted.reach };
+    if (matted) {
+      for (let i = 0; i < matted.coverage.length; i++) {
+        layer.data[4 * i + 3] = 255 * matted.coverage[i];
+      }
+      unmixEdge(layer);
+      ctx.putImageData(layer, 0, 0);
+    } else {
+      ctx.globalCompositeOperation = 'destination-in';
+      ctx.drawImage(insetMask(mask, width, height), 0, 0);
+    }
     this.foreground = foreground;
   }
 
@@ -559,4 +573,51 @@ function insetMask(mask, width, height) {
   }
   ctx.putImageData(pixels, 0, 0);
   return soft;
+}
+
+// The alternative to pulling the outline in. Pulling in is a guess that the
+// outline is about a pixel too generous, applied everywhere equally; it costs
+// a pixel of the subject wherever the outline was right, and still leaves a
+// fringe wherever it was two pixels out.
+//
+// Here the outline's own neighbourhood becomes an uncertain band instead, and
+// the photograph decides where inside it the edge really falls. Coverage comes
+// out of the same guided fit the camera matte uses, and because a rim pixel
+// then holds a real mixture rather than a whole wrong colour, unmixing can
+// take the room back out of it.
+function matteOutline(mask, scene, width, height) {
+  const hard = maskToAlpha(mask, width, height);
+  if (!canFilter) return null;
+  // Wide enough to contain how wrong a hand or model outline usually is,
+  // which is a pixel or three, and scaled so a large scan is not treated as
+  // more precise than a small one.
+  const reach = Math.max(3, Math.round(Math.max(width, height) / 400));
+  const soft = makeCanvas(width, height);
+  const softCtx = soft.getContext('2d', { willReadFrequently: true });
+  softCtx.filter = blurFilter(reach);
+  softCtx.drawImage(hard, 0, 0);
+  softCtx.filter = 'none';
+  const ramp = softCtx.getImageData(0, 0, width, height).data;
+  const trimap = new Uint8Array(width * height);
+  let unknown = 0;
+  for (let i = 0; i < trimap.length; i++) {
+    const coverage = ramp[4 * i + 3];
+    // Blurring a hard step leaves the halfway point on the outline, so these
+    // thresholds sit a little over a band's width inside and outside it.
+    trimap[i] = coverage >= 250 ? FOREGROUND : coverage <= 5 ? BACKGROUND : UNKNOWN;
+    if (trimap[i] === UNKNOWN) unknown++;
+  }
+  if (!unknown) return null;
+  const coverage = guidedAlpha({
+    pixels: scene,
+    alpha: ramp,
+    trimap,
+    width,
+    height,
+    radius: Math.max(2, Math.min(24, 2 * reach)),
+    prior: 'decision',
+    passes: 2,
+    out: new Float32Array(width * height)
+  });
+  return { coverage, trimap, unknown, reach };
 }
