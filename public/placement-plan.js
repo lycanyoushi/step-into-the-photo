@@ -1,3 +1,4 @@
+import { faceFractionPosterior, geometry } from './geometry-prior.js';
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const normalizeSide = (word) => (word === 'middle' || word === 'centre' ? 'center' : word);
 const invalid = (error) => ({ relation: 'unsupported', query: '', qualifier: null, error });
@@ -163,6 +164,8 @@ const FACE_CENTRE = 0.91; // face centre above the soles
 export const OCCLUDING_LEVELS = 8;
 const nearer = (scene, visitor) => Math.round(scene * 255) - Math.round(visitor * 255) >= OCCLUDING_LEVELS;
 
+// Imported for its side-effect-free helpers only; the switch itself lives in
+// geometry-prior.js so the renderer and the planner read the same setting.
 const median = (values) => {
   const sorted = [...values].sort((a, b) => a - b);
   return sorted.length ? (sorted[(sorted.length - 1) >> 1] + sorted[sorted.length >> 1]) / 2 : null;
@@ -633,11 +636,27 @@ export function planPlacement({ geometry, intent, visitor, target = null, front 
   // A face sets the scale. On a full-length figure it stays within the range
   // of real poses, so a helmet or a false detection cannot shrink the visitor.
   const upright = !visitor.cropped && visitor.aspect < 0.5;
-  const faceFraction = visitor.cropped
-    ? clamp(visitor.faceFraction || 0.27, 0.12, 0.7)
-    : upright
-      ? clamp(visitor.faceFraction || FACE, 0.085, 0.115)
-      : clamp(visitor.faceFraction || FACE, 0.085, 0.16);
+  // Clamping the measured ratio into a narrow band discards both how reliable
+  // the measurement was and how much the ratio really varies between people.
+  // Under the prior those are kept apart: a confident measurement is believed,
+  // a poor one falls back on the population instead of on the edge of a clamp.
+  const posterior =
+    geometry.mode === 'prior' && !visitor.cropped && upright
+      ? faceFractionPosterior({
+          measured: visitor.faceFraction || null,
+          facePixels: visitor.facePixels || 0,
+          bodyPixels: visitor.bodyPixels || 0,
+          cropped: visitor.cropped,
+          upright
+        })
+      : null;
+  const faceFraction = posterior
+    ? clamp(posterior.value, 0.06, 0.2)
+    : visitor.cropped
+      ? clamp(visitor.faceFraction || 0.27, 0.12, 0.7)
+      : upright
+        ? clamp(visitor.faceFraction || FACE, 0.085, 0.115)
+        : clamp(visitor.faceFraction || FACE, 0.085, 0.16);
   const faceUp = visitor.faceUp ?? (visitor.cropped ? 0.62 : FACE_CENTRE);
   // With the visitor's standing height known from their limbs, they are as
   // tall as an adult at that depth, times however much of that their pose shows.

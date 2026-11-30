@@ -88,6 +88,20 @@ The empirical answer is that no single shape wins. Across the twenty library pho
 
 One honest limit, found by testing rather than assumed: the defocus half rarely engages on this library. Every scene in it has edges sharper than an upscaled webcam frame, so the correct action is to do nothing, and that is what happens — on `spacelab-crew` the print measures 0.57 px against the visitor's 0.81. The browser check therefore demonstrates the disc against a deliberately softened print, where it convolves with a radius of 4.02 for the 2.01 px of Gaussian it replaces. `tests/test_optics.mjs` states the synthetic figures as assertions and `tests/browser_forward_optics.py` reports the fit for every library scene and checks both halves engage where they apply.
 
+### Geometry
+
+Two places where the project settles a question with a clamp and could use what it knows instead. Finish → **Weigh the evidence for size and overlap** changes both.
+
+**How tall to draw the visitor.** A face is about the same size on everyone, so the ratio of face height to standing height converts one into the other. The shipped code measures that ratio off the cutout and clamps it to between 0.085 and 0.115, which discards two separate things: how reliable the measurement was, and how much the ratio really varies between people. The replacement keeps them apart. Measurement precision follows from the two pixel counts it is made of — the detector's face box, good to about a pixel and a half, and the silhouette height, good to about two — so a 13-pixel face is known ten times less precisely than a 130-pixel one (sd 0.013 against 0.0013). That is combined with the adult population distribution, mean 0.1 and spread 6%, by the usual conjugate update.
+
+The effect is that evidence is weighed rather than truncated. A ratio measured at 0.128 on a small cutout comes back at 0.104, with the measurement carrying 14% of the weight; the same ratio on a large cutout comes back at 0.126 with 94%. Against a simulated population of four thousand people with real variation and the measurement noise their pixel counts imply, the posterior's RMS error is 40% below the clamp's on a small cutout (0.0053 against 0.0088) and no worse on a large one (0.00107 against 0.00111). With nothing measured it returns the population mean and says so, rather than landing on a clamp edge. A cropped or reclining figure has no standing height for the ratio to be of, so the prior stands aside and the measurement is used alone.
+
+Two honest notes. The band the clamp used is not badly placed — only about 1.2% of the population falls outside it — so most of the gain is from weighing noisy measurements, not from reaching outliers. And the prior is an adult one: children carry proportionally larger heads, which biases a child's estimate toward adult proportions unless the measurement is precise enough to outvote it, which a close-up child's would be.
+
+**Who covers whom.** The occlusion mask is a hard threshold on depth, and the comment where it is built is right about why: widen the threshold *in depth* and a flat surface inside a gradual ramp half-covers the visitor everywhere, turning them into a ghost. But the softness that is wanted is not in depth, it is in space — a pixel or two across a silhouette's edge and nothing at all on a flat wall. Dividing the depth margin by the local depth gradient gives exactly that, because where depth changes by `g` levels per pixel, a depth window of `g × feather` spans `feather` pixels of space whatever `g` is; and where `g` is zero the window closes and the step is hard again, with no special case needed.
+
+Measured on ramps of four different slopes, the hard threshold produces no transition at all and the soft one spans one to two pixels at every slope. The half-covered contour does not move, to within a pixel, which is what keeps the planner and the renderer agreeing about who is visible — the constraint `OCCLUDING_LEVELS` exists to enforce. A wall at any level is still wholly in front or wholly behind, and on a real depth field the softening touches 0.79% of the picture, along the contour. `tests/test_geometry_prior.mjs` states these figures as assertions and `tests/browser_geometry_prior.py` checks both on a depth field in the app.
+
 Finish → **Blend into the photograph** is this method and is the default. The earlier treatments remain for comparison. Without PyTorch or the harmonization weights, the studio falls back to the exposure and white-balance estimate at the visitor’s position.
 
 ### Set up another machine
@@ -154,6 +168,8 @@ python tests/browser_undo_isp.py
 node tests/test_imaging_profile.mjs
 python tests/browser_forward_optics.py
 node tests/test_optics.mjs
+python tests/browser_geometry_prior.py
+node tests/test_geometry_prior.mjs
 python tests/check_pose_browser.py
 python tests/browser_study.py
 python tests/browser_timing.py

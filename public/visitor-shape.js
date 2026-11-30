@@ -115,6 +115,10 @@ export function profileVisitor(cut, face = null, standing = null) {
     // Visible height as a share of standing height: below one for a crouch or lunge.
     stature: standing > 0 ? Math.max(0.4, Math.min(1.2, height / standing)) : null,
     faceFraction: face ? (face.height * cut.height) / height : null,
+    // The two measurements the ratio is made of, in pixels, so how precisely
+    // it is known can be weighed rather than assumed.
+    facePixels: face ? face.height * cut.height : 0,
+    bodyPixels: height,
     faceUp: face ? (bottom - face.y * cut.height) / height : null,
     contains(dx, dy) {
       const x = Math.floor(((dx * height + centre) / cut.width) * COLUMNS),

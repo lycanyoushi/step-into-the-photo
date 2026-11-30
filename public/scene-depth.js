@@ -1,5 +1,6 @@
 import { dimensions, makeCanvas } from './canvas.js';
 import { OCCLUDING_LEVELS } from './placement-plan.js';
+import { geometry, occlusionRamp } from './geometry-prior.js';
 
 // A white depth sample is near the camera. Keep a compact copy of the field in
 // memory; changing visitor depth only reclassifies that field into an alpha mask.
@@ -15,23 +16,46 @@ export class SceneDepth {
     this.depth = new Uint8Array(width * height);
     for (let i = 0; i < this.depth.length; i++) this.depth[i] = this.image.data[i * 4];
     this.last = -1;
+    this.lastMode = null;
+    this.soft = null;
+    this.softened = 0;
     this.ramp = new Uint8ClampedArray(256);
   }
 
   opacity(visitorDepth) {
     const level = Math.min(255, Math.max(0, Math.round(visitorDepth * 255)));
-    if (this.last === level) return this.canvas;
+    const mode = geometry.mode;
+    if (this.last === level && this.lastMode === mode) return this.canvas;
     this.last = level;
-    for (let i = 0; i < 256; i++) {
-      // Depth is uncertain by a few levels, so whatever is only marginally
-      // nearer leaves the visitor whole. The step is abrupt on purpose: a flat
-      // surface inside a gradual ramp would half-cover the visitor everywhere
-      // and turn them into a ghost. Edges stay soft through interpolation.
-      const t = i - level >= OCCLUDING_LEVELS ? 1 : 0;
-      this.ramp[i] = 255 * t * t * (3 - 2 * t);
-    }
+    this.lastMode = mode;
     const data = this.image.data;
-    for (let i = 0; i < this.depth.length; i++) data[4 * i + 3] = this.ramp[this.depth[i]];
+    if (mode === 'prior') {
+      // The same threshold, softened across a pixel or so of space rather
+      // than across a range of depths. A flat surface still has no gradient
+      // and so still gives a hard step, which is what keeps a wall from
+      // half-covering the visitor; a silhouette has a steep one and gets its
+      // edge. The half-covered contour does not move, so the planner and the
+      // renderer still agree about who is visible.
+      const { width, height } = this.canvas;
+      this.soft = occlusionRamp(this.depth, width, height, level, {
+        margin: OCCLUDING_LEVELS,
+        feather: 1.5,
+        out: this.soft
+      });
+      for (let i = 0; i < this.depth.length; i++) data[4 * i + 3] = this.soft[i];
+      this.softened = this.soft.softened;
+    } else {
+      for (let i = 0; i < 256; i++) {
+        // Depth is uncertain by a few levels, so whatever is only marginally
+        // nearer leaves the visitor whole. The step is abrupt on purpose: a flat
+        // surface inside a gradual ramp would half-cover the visitor everywhere
+        // and turn them into a ghost. Edges stay soft through interpolation.
+        const t = i - level >= OCCLUDING_LEVELS ? 1 : 0;
+        this.ramp[i] = 255 * t * t * (3 - 2 * t);
+      }
+      for (let i = 0; i < this.depth.length; i++) data[4 * i + 3] = this.ramp[this.depth[i]];
+      this.softened = 0;
+    }
     this.ctx.putImageData(this.image, 0, 0);
     return this.canvas;
   }

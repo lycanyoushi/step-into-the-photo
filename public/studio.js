@@ -4,6 +4,7 @@ import { matting } from './band-matte.js';
 import { unmixing } from './foreground-estimate.js';
 import { imaging } from './imaging-profile.js';
 import { optics } from './optics.js';
+import { geometry } from './geometry-prior.js';
 import {
   createPoseRig,
   padForPose,
@@ -998,6 +999,14 @@ function attach() {
       matting.mode = band.checked ? 'band' : 'colorline';
       if (S.raw && !S.sourceMask) guarded(recutPerson);
       else view('composite');
+    };
+  }
+  const prior = $('geometry-prior');
+  if (prior) {
+    prior.checked = geometry.mode === 'prior';
+    prior.onchange = () => {
+      geometry.mode = prior.checked ? 'prior' : 'simple';
+      view('composite');
     };
   }
   const forward = $('forward-optics');
