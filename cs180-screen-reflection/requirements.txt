@@ -1,0 +1,11 @@
+# CS180 Final Project dependencies.
+# Torch is CPU-only on this machine — models are intentionally small.
+numpy>=1.26
+opencv-python>=4.8        # 'cv2' (this machine ships 5.0; code is version-agnostic)
+mediapipe>=0.10           # face mesh + iris landmarks (gaze); face detection
+mss>=9.0                  # fast screen capture (ground-truth screen for recon)
+torch>=2.1               # CPU build is fine
+pyyaml>=6.0
+matplotlib>=3.7          # confusion matrices, plots
+imageio>=2.30            # GIF export (no ffmpeg needed)
+scikit-learn>=1.3        # metrics, confusion matrix helpers

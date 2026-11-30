@@ -1,0 +1,97 @@
+# ============================================================================
+# CS180 Final Project — "Reading the Screen off a Face"
+# FaceTell-style app classification + screen-reflection reconstruction +
+# webcam gaze timeline. All three tasks are supervised by ONE capture:
+# we record your webcam face AND a simultaneous screen grab, so every face
+# frame is paired with (app label, screen thumbnail) — no manual labeling.
+#
+# EDIT THIS FILE to list YOUR apps. Pick visually DIFFERENT apps so the
+# color/brightness your screen casts on your face differs across classes.
+#
+# RECOMMENDED "big blend" set (maximizes signal):
+#   vscode  -> dark theme (dark anchor)
+#   video   -> full-screen YouTube/Netflix (dynamic color = best for recon)
+#   docs    -> Word / Google Docs (bright white anchor)
+#   maps    -> Google Maps / a colorful app (saturated, spatial variety)
+#
+# Find your exact window titles with:  python -m src.capture --list-titles
+# ============================================================================
+
+apps:
+  # Order = priority, FIRST MATCH WINS, matched as a case-insensitive substring of
+  # the focused window's title. Three visually-distinct classes:
+  #   youtube = a YouTube tab        (dynamic, bright-ish video)
+  #   docs    = a Google Docs tab    (bright white document — best for the glasses route)
+  #   spotify = the Spotify app      (dark — mainly the classifier's fallback case)
+  # A Google Docs tab title is "<name> - Google Docs - Google Chrome" and a YouTube
+  # tab "<title> - YouTube - Google Chrome"; both are caught by their own keyword, so
+  # order between them does not matter. There is deliberately NO generic "Chrome"
+  # catch-all: any other website is simply not recorded, so every frame has a clean,
+  # consistent label. Keep labels short and folder-safe (no spaces).
+  - label: youtube
+    match: ["YouTube"]
+  - label: docs
+    match: ["Google Docs"]
+  - label: spotify
+    match: ["Spotify"]
+
+capture:
+  camera_index: 0           # change if you have multiple webcams
+  fps: 2                    # frames per second to save (FaceTell used 2 Hz)
+  frame_width: 1280
+  frame_height: 720
+  warmup_seconds: 2         # discard first N seconds (exposure settling)
+  screen_thumb: 32          # screen grabbed + downsampled to NxN (recon target)
+  monitor: 1                # mss monitor index (1 = primary). 0 = all monitors
+  # A frame is saved only when the foreground window matches one of `apps`.
+  # ...and never when its title contains one of these (the web console runs in a
+  # Chrome tab, so without this its frames would be saved as "chrome").
+  ignore_titles: ["FaceLight console"]
+  # Glasses-reflection experiment: also keep the lens area at the camera's own
+  # resolution (data/eyes/<stem>.png) and a larger screenshot to compare it with
+  # (data/screens_hi/<stem>.png). The classifier does not use either.
+  save_eyes: true
+  screen_hi_width: 320      # px wide, true aspect ratio; 0 = don't save
+
+preprocess:
+  face_size: 128            # face crop resized to face_size x face_size
+  detector: auto            # auto | mediapipe | haar
+  margin: 0.25              # extra margin around detected face box (fraction)
+
+train:
+  val_fraction: 0.2         # time-based held-out tail per app (not random)
+  batch_size: 32
+  epochs: 25
+  lr: 0.001
+  seed: 0
+
+recon:
+  # Tier A: regress mean screen RGB (3 values). Always on.
+  # Tier B: regress full NxN screen thumbnail (screen_thumb^2 * 3 values).
+  tier_b_thumbnail: true
+  epochs: 30
+  lr: 0.001
+
+reconstruct:
+  # Closed-world "identify-then-render" with a confidence gate.
+  #   confident  -> render the matching canonical screenshot (recognizable)
+  #   uncertain  -> degrade to the coarse recovered blob + label
+  tau_confidence: 0.70     # min top-1 prob to RENDER (else coarse fallback)
+  margin_min: 0.15         # min (top1 - top2) prob gap to render
+  render_size: 360         # side length of the rendered reconstruction (px)
+  tint_to_recovered: true  # scale the reference toward the recovered mean color
+  tint_strength: 0.6       # 0 = no tint, 1 = fully match recovered brightness/color
+  references_per_app: 6    # how many canonical snapshots to keep per app
+
+gaze:
+  calib_points: 9           # 9-point calibration maps iris -> screen coords
+  smoothing: 0.4            # EMA smoothing for gaze path (0=none, ->1=heavy)
+
+paths:
+  data_dir: data
+  frames_subdir: frames     # data/frames/<label>/*.png  (face crops)
+  screens_subdir: screens   # data/screens/<label>/*.png (screen thumbs, paired)
+  references_subdir: references  # data/references/<label>/*.png (canonical hi-res)
+  outputs_dir: outputs
+  models_dir: outputs/models
+  figures_dir: outputs/figures

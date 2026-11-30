@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FaceLight console</title>
+<style>
+:root{
+  color-scheme:light;
+  --page:#f9f9f7; --surface:#fcfcfb; --ink:#0b0b0b; --ink2:#52514e; --muted:#898781;
+  --grid:#e1e0d9; --axis:#c3c2b7; --border:rgba(11,11,11,.10); --wash:rgba(11,11,11,.05);
+  --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; --s4:#eda100; --s5:#e87ba4; --s6:#008300; --s7:#6250d6; --s8:#e34948;
+  --none:#d6d5ce; --good:#0ca30c; --good-text:#006300; --critical:#d03b3b; --warning:#fab219;
+  --radius:10px;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    color-scheme:dark;
+    --page:#0d0d0d; --surface:#1a1a19; --ink:#f0efec; --ink2:#c3c2b7; --muted:#898781;
+    --grid:#2c2c2a; --axis:#383835; --border:rgba(255,255,255,.10); --wash:rgba(255,255,255,.06);
+    --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#d55181; --s6:#0ca30c; --s7:#9085e9; --s8:#e66767;
+    --none:#3a3a37; --good-text:#0ca30c;
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{display:flex;align-items:baseline;gap:20px;flex-wrap:wrap;padding:18px 24px 0}
+h1{font-size:18px;margin:0;font-weight:650}
+.sub{color:var(--ink2);font-size:13px}
+nav{display:flex;gap:4px;padding:14px 24px 0;border-bottom:1px solid var(--border)}
+nav button{all:unset;cursor:pointer;padding:8px 14px;border-radius:8px 8px 0 0;color:var(--ink2);font-weight:550;border-bottom:2px solid transparent}
+nav button:hover{background:var(--wash)}
+nav button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--ink)}
+nav button:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,canvas:focus-visible,.item:focus-visible{outline:2px solid var(--s1);outline-offset:2px}
+main{padding:20px 24px 40px;max-width:1320px}
+section{display:none} section.on{display:block}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px}
+.card h2{font-size:13px;font-weight:600;margin:0 0 10px;color:var(--ink2)}
+.grid{display:grid;gap:12px}
+.tiles{grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-bottom:12px}
+.tile .label{color:var(--ink2);font-size:12.5px}
+.tile .value{font-size:28px;font-weight:650;line-height:1.2}
+.tile .hint{color:var(--muted);font-size:12px}
+button.btn,select,input[type=number]{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--axis);border-radius:8px;padding:6px 12px}
+button.btn{cursor:pointer;font-weight:550}
+button.btn:hover{background:var(--wash)}
+button.btn.primary{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+button.btn:disabled{opacity:.45;cursor:not-allowed}
+label.f{color:var(--ink2);font-size:13px;display:flex;gap:6px;align-items:center}
+.note{color:var(--ink2);font-size:13px}
+.err{color:var(--ink);background:color-mix(in oklab,var(--critical) 14%,var(--surface));border:1px solid var(--critical);border-radius:8px;padding:8px 12px;margin-bottom:12px}
+.swatch{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:baseline}
+.legend{display:flex;gap:16px;flex-wrap:wrap;color:var(--ink2);font-size:12.5px;margin-bottom:8px}
+/* live */
+.now{grid-template-columns:minmax(150px,200px) minmax(260px,1fr) minmax(200px,300px) minmax(200px,300px)}
+@media (max-width:1000px){.now{grid-template-columns:1fr 1fr}}
+.now img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;background:var(--grid);display:block}
+img.px{image-rendering:pixelated}
+.bars{display:grid;grid-template-columns:auto 1fr;gap:10px 10px;align-items:center;position:relative}
+.bars .name{color:var(--ink);font-size:13px;white-space:nowrap}
+.track{position:relative;height:16px}
+.bar{position:absolute;left:0;top:0;height:16px;border-radius:0 4px 4px 0;min-width:1px;transition:width .15s}
+.bar-val{position:absolute;top:-1px;font-size:12.5px;color:var(--ink2);padding-left:6px;font-variant-numeric:tabular-nums;transition:left .15s}
+.gate-line{position:absolute;top:-4px;bottom:-4px;width:1px;background:var(--axis)}
+.verdict{margin-top:12px;font-size:13px;display:flex;gap:8px;align-items:flex-start}
+.verdict b{font-weight:600}
+.ico{font-weight:700;width:16px;text-align:center;flex:none}
+.ico.ok{color:var(--good-text)} .ico.bad{color:var(--critical)} .ico.na{color:var(--muted)}
+.tl{display:grid;grid-template-columns:86px 1fr;gap:0 10px;align-items:start}
+.tl .labs div{height:22px;margin-bottom:6px;display:flex;align-items:center;color:var(--ink2);font-size:12.5px}
+.tl .labs div.thin{height:8px}
+canvas#tl{width:100%;display:block;cursor:crosshair}
+#tip{position:fixed;pointer-events:none;background:var(--surface);border:1px solid var(--axis);border-radius:8px;padding:8px 10px;font-size:12.5px;box-shadow:0 4px 16px rgba(0,0,0,.18);display:none;z-index:10;min-width:150px}
+#tip .k{color:var(--muted)} #tip div{display:flex;justify-content:space-between;gap:14px}
+/* data */
+.seg{display:inline-flex;border:1px solid var(--axis);border-radius:8px;overflow:hidden}
+.seg button{all:unset;cursor:pointer;padding:6px 12px;color:var(--ink2)}
+.seg button+button{border-left:1px solid var(--axis)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--surface)}
+.items{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.item{border:2px solid transparent;border-radius:8px;padding:4px;background:var(--surface);cursor:pointer;user-select:none}
+.item .pair{display:grid;grid-template-columns:1fr 1fr;gap:2px}
+.item img{width:100%;aspect-ratio:1;display:block;border-radius:4px;background:var(--grid)}
+.item .cap{font-size:11.5px;color:var(--muted);padding:3px 2px 0;font-variant-numeric:tabular-nums;display:flex;justify-content:space-between}
+.item[aria-selected=true]{border-color:var(--ink);background:var(--wash)}
+.item[aria-selected=true] .cap{color:var(--ink)}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--surface);padding:10px 16px;border-radius:10px;display:none;gap:14px;align-items:center;z-index:20}
+#toast button{all:unset;cursor:pointer;text-decoration:underline;font-weight:600}
+/* pipeline */
+.steps{grid-template-columns:repeat(auto-fit,minmax(240px,1fr));margin-bottom:12px}
+.steps p{margin:0 0 10px;color:var(--ink2);font-size:13px;min-height:56px}
+pre#log{margin:0;max-height:380px;overflow:auto;font:12.5px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;color:var(--ink2)}
+/* results */
+table.cm{border-collapse:separate;border-spacing:2px;font-variant-numeric:tabular-nums}
+table.cm th{font-weight:500;color:var(--ink2);font-size:12.5px;padding:4px 8px;text-align:left}
+table.cm td{width:96px;height:52px;text-align:center;border-radius:4px;font-size:14px}
+table.cm td small{display:block;font-size:11.5px;opacity:.85}
+.figs{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+.figs img{max-width:100%;border-radius:6px;image-rendering:pixelated}
+table.kv{border-collapse:collapse;font-size:13px} table.kv td{padding:3px 14px 3px 0;border-bottom:1px solid var(--grid)} table.kv td:last-child{font-variant-numeric:tabular-nums}
+svg text{font:12px system-ui,-apple-system,"Segoe UI",sans-serif}
+</style>
+</head>
+<body>
+<header>
+  <h1>FaceLight console</h1>
+  <span class="sub">Infers which app is on screen from the light on a face. It reads the glow, not the pixels.</span>
+</header>
+<nav role="tablist">
+  <button role="tab" data-tab="live" aria-selected="true">Live</button>
+  <button role="tab" data-tab="data" aria-selected="false">Data</button>
+  <button role="tab" data-tab="pipe" aria-selected="false">Pipeline</button>
+  <button role="tab" data-tab="res" aria-selected="false">Results</button>
+</nav>
+<main>
+
+<!-- ================= LIVE ================= -->
+<section id="live" class="on">
+  <div class="row">
+    <label class="f">Source
+      <select id="src">
+        <option value="replay_heldout">Replay held-out frames</option>
+        <option value="replay_all">Replay all recorded frames</option>
+        <option value="webcam">Webcam (live)</option>
+      </select></label>
+    <label class="f">Frames per second <input id="fps" type="number" min="1" max="15" value="6" style="width:64px"></label>
+    <button class="btn primary" id="go">Start</button>
+    <button class="btn" id="follow" hidden>Follow latest</button>
+    <span class="note" id="livenote"></span>
+  </div>
+  <div class="err" id="liveerr" hidden></div>
+  <div class="grid tiles">
+    <div class="card tile"><div class="label">Frames</div><div class="value" id="t-frames">–</div><div class="hint" id="t-frames-h">&nbsp;</div></div>
+    <div class="card tile"><div class="label">Correct, frame by frame</div><div class="value" id="t-raw">–</div><div class="hint" id="t-raw-h">&nbsp;</div></div>
+    <div class="card tile"><div class="label">Correct, smoothed over 5 frames</div><div class="value" id="t-smooth">–</div><div class="hint">majority of the recent guesses</div></div>
+    <div class="card tile"><div class="label">Confident frames</div><div class="value" id="t-conf">–</div><div class="hint">passed the confidence gate</div></div>
+  </div>
+  <div class="grid now">
+    <div class="card"><h2>Face (input)</h2><img id="i-face" alt="Face crop the model sees"><div class="note" id="frameinfo" style="margin-top:8px">&nbsp;</div></div>
+    <div class="card"><h2>Which app is on screen?</h2>
+      <div class="bars" id="bars"></div>
+      <div class="verdict" id="v-truth"></div>
+      <div class="verdict" id="v-gate"></div>
+    </div>
+    <div class="card"><h2>Reconstruction</h2><img id="i-recon" alt="Reconstructed screen"><div class="note" id="reconnote" style="margin-top:8px">&nbsp;</div></div>
+    <div class="card"><h2>Actual screen (32×32)</h2><img id="i-screen" class="px" alt="Actual screen thumbnail"><div class="note" style="margin-top:8px">What the model is trying to recover.</div></div>
+  </div>
+  <div class="card" style="margin-top:12px">
+    <h2>Timeline</h2>
+    <div class="legend" id="tl-legend"></div>
+    <div class="tl">
+      <div class="labs"><div>Actual</div><div>Predicted</div><div>Smoothed</div><div class="thin">Wrong</div></div>
+      <canvas id="tl" tabindex="0" aria-label="Timeline of actual and predicted app per frame. Use left and right arrow keys to step through frames."></canvas>
+    </div>
+    <div class="note" style="margin-top:6px">Hover for details, click a frame to inspect it, arrow keys to step.</div>
+  </div>
+</section>
+
+<!-- ================= DATA ================= -->
+<section id="data">
+  <div class="row">
+    <div class="seg" id="d-labels"></div>
+    <label class="f">Showing <select id="d-bin"></select></label>
+    <button class="btn" id="d-prev">‹ Prev</button><span class="note" id="d-page"></span><button class="btn" id="d-next">Next ›</button>
+    <button class="btn" id="d-all">Select page</button><button class="btn" id="d-none">Clear</button>
+  </div>
+  <div class="row"><span class="note" id="d-sel">Nothing selected. Click to select, shift-click for a range.</span><span id="d-actions" style="display:flex;gap:8px;flex-wrap:wrap"></span></div>
+  <div class="items" id="d-items"></div>
+</section>
+
+<!-- ================= PIPELINE ================= -->
+<section id="pipe">
+  <div class="grid steps">
+    <div class="card"><h2>1. Record a session</h2><p>Saves a face crop and a screen thumbnail twice a second while you use your apps. Frames taken while this page is in front are skipped.</p>
+      <div class="row" style="margin:0"><label class="f">Seconds <input id="p-secs" type="number" min="10" max="3600" value="360" style="width:80px"></label><button class="btn primary" data-job="capture">Record</button></div></div>
+    <div class="card"><h2>2. Train</h2><p>Trains the model on everything in the dataset. Takes about five minutes on this computer.</p><button class="btn primary" data-job="train">Train</button></div>
+    <div class="card"><h2>3. Evaluate</h2><p>Scores the model on the held-out frames and redraws the figures on the Results tab.</p><button class="btn primary" data-job="evaluate">Evaluate</button></div>
+    <div class="card"><h2>4. Reconstruction gallery</h2><p>Builds the face / reconstruction / actual-screen comparison grid for the report.</p><button class="btn primary" data-job="gallery">Build gallery</button></div>
+  </div>
+  <div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0" id="p-status">No step running</h2><button class="btn" id="p-stop" hidden>Stop</button></div><pre id="log">Logs appear here.</pre></div>
+</section>
+
+<!-- ================= RESULTS ================= -->
+<section id="res">
+  <div class="note" id="r-empty" hidden>No results yet. Train and evaluate in the Pipeline tab.</div>
+  <div class="grid tiles" id="r-tiles"></div>
+  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(380px,1fr));margin-bottom:12px">
+    <div class="card"><h2>Held-out frames: actual app (rows) against predicted app (columns)</h2><div id="r-cm"></div></div>
+    <div class="card"><h2>Accuracy while training</h2><div class="legend" id="r-leg"></div><div id="r-curve" style="position:relative"></div></div>
+  </div>
+  <div class="grid figs" id="r-figs"></div>
+  <div class="card" id="r-ft" style="margin-top:12px" hidden><h2>FaceTell release runs</h2><div id="r-ft-body"></div></div>
+</section>
+</main>
+<div id="tip"></div>
+<div id="toast"><span id="toast-msg"></span><button id="toast-undo">Undo</button></div>
+
+<script>
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const api = async (p, body) => {
+  const r = await fetch(p, body ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)} : undefined);
+  return r.json();
+};
+const pct = v => v == null ? '–' : Math.round(v * 100) + '%';
+let LABELS = [], INFO = {};
+const slot = lab => { const i = LABELS.indexOf(lab); return i < 0 ? '--none' : '--s' + ((i % 8) + 1); };   // colour follows the app, never its rank
+const sw = lab => `<span class="swatch" style="background:var(${slot(lab)})"></span>`;
+
+/* ---------------- tabs ---------------- */
+let TAB = 'live';
+$$('nav button').forEach(b => b.onclick = () => {
+  TAB = b.dataset.tab;
+  $$('nav button').forEach(x => x.setAttribute('aria-selected', x === b));
+  $$('section').forEach(s => s.classList.toggle('on', s.id === TAB));
+  if (TAB === 'data') loadData(); if (TAB === 'res') loadResults(); if (TAB === 'live') drawTL();
+});
+
+/* ---------------- live ---------------- */
+let ticks = [], runId = -1, pinned = null, liveRunning = false;
+$('#go').onclick = async () => {
+  if (liveRunning) { await api('/api/live/stop', {}); return; }
+  const r = await api('/api/live/start', {mode: $('#src').value, fps: +$('#fps').value});
+  $('#liveerr').hidden = r.ok; if (!r.ok) $('#liveerr').textContent = r.error;
+  pinned = null;
+};
+$('#follow').onclick = () => { pinned = null; renderNow(); drawTL(); };
+
+async function pollLive() {
+  try {
+    const last = ticks.length ? ticks[ticks.length - 1].i : -1;
+    const s = await api('/api/live/state?since=' + (runId < 0 ? -1 : last));
+    if (s.run_id !== runId) { runId = s.run_id; ticks = []; pinned = null; if (s.ticks.length && s.ticks[0].i !== 0) { /* joined mid-run */ } }
+    for (const t of s.ticks) if (!ticks.length || t.i > ticks[ticks.length - 1].i) ticks.push(t);
+    liveRunning = s.running;
+    $('#go').textContent = s.running ? 'Stop' : 'Start';
+    $('#src').disabled = $('#fps').disabled = s.running;
+    $('#livenote').textContent = s.note || '';
+    if (s.error) { $('#liveerr').hidden = false; $('#liveerr').textContent = s.error; }
+    const st = s.stats;
+    $('#t-frames').textContent = st.frames.toLocaleString();
+    $('#t-frames-h').textContent = s.total ? `of ${s.total.toLocaleString()} in this replay` : (st.frames ? `${st.scored.toLocaleString()} with a known app` : ' ');
+    $('#t-raw').textContent = pct(st.acc_raw); $('#t-smooth').textContent = pct(st.acc_smooth); $('#t-conf').textContent = pct(st.confident_share);
+    $('#t-raw-h').textContent = st.scored ? `${st.scored.toLocaleString()} frames with a known app` : ' ';
+    if (s.ticks.length) { renderNow(); if (TAB === 'live') drawTL(); }
+  } catch (e) {}
+  setTimeout(pollLive, liveRunning ? 350 : 1200);
+}
+
+function current() { if (!ticks.length) return null; return pinned != null ? ticks[pinned] : ticks[ticks.length - 1]; }
+
+function renderNow() {
+  const t = current(); $('#follow').hidden = pinned == null;
+  if (!t) return;
+  const q = `?r=${runId}`;
+  $('#i-face').src = `/api/live/img/${t.i}/face.jpg${q}`;
+  $('#i-recon').src = `/api/live/img/${t.i}/recon.jpg${q}`;
+  $('#i-screen').src = `/api/live/img/${t.i}/screen.png${q}`;
+  $('#frameinfo').textContent = `Frame ${t.i + 1} · ${t.t}` + (pinned != null ? ' · pinned' : '');
+  const tau = INFO.model && INFO.model.tau || 0.7;
+  $('#bars').innerHTML = LABELS.map((lab, k) => {
+    const p = t.probs[k] || 0;
+    return `<div class="name">${sw(lab)}${lab}</div><div class="track"><div class="bar" style="width:${(p * 86).toFixed(1)}%;background:var(${slot(lab)})"></div>` +
+           `<span class="bar-val" style="left:${(p * 86).toFixed(1)}%">${Math.round(p * 100)}%</span><span class="gate-line" style="left:${tau * 86}%" title="Confidence gate ${Math.round(tau * 100)}%"></span></div>`;
+  }).join('') + `<div></div><div class="note" style="font-size:12px">Thin line: confidence gate at ${Math.round(tau * 100)}%.</div>`;
+  if (t.truth) {
+    const ok = t.pred === t.truth;
+    $('#v-truth').innerHTML = `<span class="ico ${ok ? 'ok' : 'bad'}">${ok ? '✓' : '✗'}</span><span>${ok ? 'Correct' : 'Wrong'}: guessed <b>${t.pred}</b>, actually on <b>${t.truth}</b>.</span>`;
+  } else {
+    $('#v-truth').innerHTML = `<span class="ico na">–</span><span>Guessed <b>${t.pred}</b>. Not scored: ${t.truth_note || 'no known app'} was in front.</span>`;
+  }
+  const refs = INFO.model && INFO.model.references || {}, anyRef = Object.values(refs).some(n => n > 0);
+  const conf = t.gate === 'render';
+  $('#v-gate').innerHTML = conf
+    ? `<span class="ico ok">✓</span><span>Confident, so it shows a stored screenshot of ${t.pred}.</span>`
+    : `<span class="ico na">△</span><span>${anyRef ? 'Not confident enough to show a stored screenshot; blurry estimate only.' : 'Blurry estimate only. No reference screenshots are saved yet, so it cannot show a sharp one.'}</span>`;
+  $('#reconnote').textContent = conf ? 'Stored screenshot of the predicted app, tinted to the estimated colour.' : 'Estimated from the face alone.';
+}
+
+const TLROWS = [['truth', 22], ['pred', 22], ['smooth_pred', 22], ['wrong', 8]], TLGAP = 6;
+function drawTL() {
+  const c = $('#tl'), W = c.clientWidth; if (!W) return;
+  const H = TLROWS.reduce((a, r) => a + r[1] + TLGAP, 0), d = devicePixelRatio || 1;
+  c.width = W * d; c.height = H * d; c.style.height = H + 'px';
+  const g = c.getContext('2d'); g.scale(d, d); g.clearRect(0, 0, W, H);
+  const n = ticks.length, cw = W / Math.max(n, 80);
+  const col = lab => css(lab ? slot(lab) : '--none');
+  let y = 0;
+  for (const [key, h] of TLROWS) {
+    if (key === 'wrong') {
+      g.fillStyle = css('--critical');
+      for (let i = 0; i < n; i++) if (ticks[i].truth && ticks[i].pred !== ticks[i].truth) g.fillRect(i * cw, y, Math.max(1, cw - (cw > 4 ? 1 : 0)), h);
+    } else {
+      let s = 0;
+      for (let i = 1; i <= n; i++) if (i === n || ticks[i][key] !== ticks[s][key]) {
+        const x0 = s * cw, w = Math.max(1, i * cw - x0 - 2);        // 2px surface gap between runs
+        g.fillStyle = col(ticks[s][key]); g.beginPath(); g.roundRect(x0, y, w, h, Math.min(3, w / 2)); g.fill(); s = i;
+      }
+    }
+    y += h + TLGAP;
+  }
+  const sel = pinned != null ? pinned : (n ? n - 1 : null);
+  if (sel != null) { g.fillStyle = css('--ink'); g.fillRect(Math.round(sel * cw + cw / 2) - 0.5, 0, 1, H - TLGAP); }
+  c._cw = cw;
+}
+function tlIndex(ev) { const r = $('#tl').getBoundingClientRect(); const i = Math.floor((ev.clientX - r.left) / ($('#tl')._cw || 1)); return i >= 0 && i < ticks.length ? i : null; }
+$('#tl').onmousemove = ev => {
+  const i = tlIndex(ev), tip = $('#tip'); if (i == null) { tip.style.display = 'none'; return; }
+  const t = ticks[i], ok = t.truth ? (t.pred === t.truth ? 'correct' : 'wrong') : 'not scored';
+  tip.innerHTML = `<div><b>Frame ${t.i + 1}</b><span class="k">${t.t}</span></div>` +
+    `<div><span class="k">Actual</span><span>${t.truth ? sw(t.truth) + t.truth : (t.truth_note || '–')}</span></div>` +
+    `<div><span class="k">Predicted</span><span>${sw(t.pred)}${t.pred} ${Math.round(t.conf * 100)}%</span></div>` +
+    `<div><span class="k">Smoothed</span><span>${sw(t.smooth_pred)}${t.smooth_pred}</span></div><div><span class="k">Result</span><span>${ok}</span></div>`;
+  tip.style.display = 'block';
+  tip.style.left = Math.min(ev.clientX + 14, innerWidth - 200) + 'px'; tip.style.top = (ev.clientY + 16) + 'px';
+};
+$('#tl').onmouseleave = () => $('#tip').style.display = 'none';
+$('#tl').onclick = ev => { const i = tlIndex(ev); if (i != null) { pinned = i; renderNow(); drawTL(); } };
+$('#tl').onkeydown = ev => {
+  if (!ticks.length || !['ArrowLeft', 'ArrowRight'].includes(ev.key)) return;
+  const cur = pinned != null ? pinned : ticks.length - 1;
+  pinned = Math.max(0, Math.min(ticks.length - 1, cur + (ev.key === 'ArrowLeft' ? -1 : 1))); renderNow(); drawTL(); ev.preventDefault();
+};
+addEventListener('resize', drawTL);
+
+/* ---------------- data ---------------- */
+const D = {label: null, bin: 'active', offset: 0, limit: 120, total: 0, items: [], sel: new Set(), last: null, counts: {}, bins: []};
+async function loadData(keep) {
+  const s = await api('/api/data'); D.counts = s.counts; D.bins = s.bins;
+  if (!D.label) D.label = s.labels[0]; if (!D.bins.includes(D.bin)) D.bin = 'active';
+  $('#d-bin').innerHTML = D.bins.map(b => `<option value="${b}" ${b === D.bin ? 'selected' : ''}>${b === 'active' ? 'in the dataset' : 'excluded: ' + b}</option>`).join('');
+  $('#d-labels').innerHTML = s.labels.map(l => `<button aria-pressed="${l === D.label}" data-l="${l}">${sw(l)}${l} · ${(D.counts[D.bin] || {})[l] || 0}</button>`).join('');
+  $$('#d-labels button').forEach(b => b.onclick = () => { D.label = b.dataset.l; D.offset = 0; D.sel.clear(); loadData(); });
+  const r = await api(`/api/data/items?label=${D.label}&bin=${D.bin}&offset=${D.offset}&limit=${D.limit}`);
+  D.total = r.total; D.items = r.items; if (!keep) D.sel.clear();
+  $('#d-page').textContent = D.total ? `${D.offset + 1}–${Math.min(D.offset + D.limit, D.total)} of ${D.total.toLocaleString()}` : 'none';
+  $('#d-prev').disabled = D.offset === 0; $('#d-next').disabled = D.offset + D.limit >= D.total;
+  $('#d-items').innerHTML = D.items.map((st, k) => `<div class="item" tabindex="0" role="option" data-k="${k}" aria-selected="false">` +
+    `<div class="pair"><img class="px" loading="lazy" alt="screen" src="/img/${D.bin}/screens/${D.label}/${st}.png"><img loading="lazy" alt="face" src="/img/${D.bin}/frames/${D.label}/${st}.png"></div>` +
+    `<div class="cap"><span>${st.split('_').pop()}</span><span>${st.split('_')[0].slice(4)}</span></div></div>`).join('') || '<div class="note">Nothing here.</div>';
+  $$('#d-items .item').forEach(el => {
+    const pick = ev => { const k = +el.dataset.k;
+      if (ev.shiftKey && D.last != null) { for (let i = Math.min(k, D.last); i <= Math.max(k, D.last); i++) D.sel.add(D.items[i]); }
+      else if (D.sel.has(D.items[k])) D.sel.delete(D.items[k]); else D.sel.add(D.items[k]);
+      D.last = k; paintSel(); };
+    el.onclick = pick; el.onkeydown = ev => { if (ev.key === ' ' || ev.key === 'Enter') { pick(ev); ev.preventDefault(); } };
+  });
+  paintSel();
+}
+function paintSel() {
+  $$('#d-items .item').forEach(el => el.setAttribute('aria-selected', D.sel.has(D.items[+el.dataset.k])));
+  const n = D.sel.size;
+  $('#d-sel').textContent = n ? `${n} selected.` : 'Nothing selected. Click to select, shift-click for a range.';
+  const others = LABELS.filter(l => l !== D.label);
+  $('#d-actions').innerHTML = !n ? '' : (D.bin === 'active'
+    ? others.map(l => `<button class="btn" data-to="${l}" data-bin="active">Move to ${l}</button>`).join('') + `<button class="btn" data-to="${D.label}" data-bin="manual">Exclude from dataset</button>`
+    : LABELS.map(l => `<button class="btn" data-to="${l}" data-bin="active">Restore as ${l}</button>`).join(''));
+  $$('#d-actions button').forEach(b => b.onclick = () => move({from_bin: D.bin, from_label: D.label, to_bin: b.dataset.bin, to_label: b.dataset.to, stems: [...D.sel]}));
+}
+async function move(m, isUndo) {
+  const r = await api('/api/data/move', m);
+  if (!r.ok) { toast(r.error); return; }
+  const where = m.to_bin === 'active' ? m.to_label : 'excluded';
+  toast(`${isUndo ? 'Put back' : 'Moved'} ${r.moved} ${r.moved === 1 ? 'pair' : 'pairs'}${isUndo ? '' : ' to ' + where}` + (r.skipped.length ? ` (${r.skipped.length} skipped)` : ''),
+        isUndo ? null : {from_bin: m.to_bin, from_label: m.to_label, to_bin: m.from_bin, to_label: m.from_label, stems: m.stems});
+  if (D.offset >= D.total - r.moved && D.offset > 0) D.offset = Math.max(0, D.offset - D.limit);
+  loadData();
+}
+let toastT, undoMove;
+function toast(msg, undo) { $('#toast-msg').textContent = msg; undoMove = undo; $('#toast-undo').hidden = !undo; $('#toast').style.display = 'flex'; clearTimeout(toastT); toastT = setTimeout(() => $('#toast').style.display = 'none', 8000); }
+$('#toast-undo').onclick = () => { if (undoMove) move(undoMove, true); };
+$('#d-bin').onchange = e => { D.bin = e.target.value; D.offset = 0; loadData(); };
+$('#d-prev').onclick = () => { D.offset = Math.max(0, D.offset - D.limit); loadData(); };
+$('#d-next').onclick = () => { D.offset += D.limit; loadData(); };
+$('#d-all').onclick = () => { D.items.forEach(s => D.sel.add(s)); paintSel(); };
+$('#d-none').onclick = () => { D.sel.clear(); paintSel(); };
+
+/* ---------------- pipeline ---------------- */
+const JOBNAME = {capture: 'Recording', train: 'Training', evaluate: 'Evaluating', gallery: 'Building gallery'};
+$$('[data-job]').forEach(b => b.onclick = async () => {
+  const r = await api('/api/job/start', {name: b.dataset.job, seconds: +$('#p-secs').value});
+  if (!r.ok) toast(r.error); pollJob(true);
+});
+$('#p-stop').onclick = () => api('/api/job/stop', {});
+let jobWasRunning = false;
+async function pollJob(once) {
+  try {
+    const j = await api('/api/job');
+    $$('[data-job]').forEach(b => b.disabled = j.running); $('#p-stop').hidden = !j.running;
+    const mins = j.elapsed ? Math.floor(j.elapsed / 60) + ':' + String(Math.floor(j.elapsed % 60)).padStart(2, '0') : '';
+    $('#p-status').textContent = !j.name ? 'No step running' : j.running ? `${JOBNAME[j.name]}… ${mins}` : `${JOBNAME[j.name]} ${j.returncode === 0 ? 'finished' : 'stopped (exit code ' + j.returncode + ')'}`;
+    if (j.log.length) { const el = $('#log'), stick = el.scrollTop + el.clientHeight >= el.scrollHeight - 30; el.textContent = j.log.join('\n'); if (stick) el.scrollTop = el.scrollHeight; }
+    if (jobWasRunning && !j.running) { INFO = await api('/api/info'); if (TAB === 'res') loadResults(); }
+    jobWasRunning = j.running;
+  } catch (e) {}
+  if (!once) setTimeout(pollJob, 1000);
+}
+
+/* ---------------- results ---------------- */
+async function loadResults() {
+  const r = await api('/api/results'), m = r.metrics;
+  $('#r-empty').hidden = !!m;
+  if (m) {
+    const cm = m.confusion_matrix, rows = cm.map(x => x.reduce((a, b) => a + b, 0)), tot = rows.reduce((a, b) => a + b, 0);
+    const hist = r.history || [], lastAcc = hist.length ? hist[hist.length - 1].val_acc : null;
+    const picked = lastAcc != null && Math.abs(lastAcc - m.val_accuracy) > 0.005
+      ? ` · best of ${hist.length} epochs, chosen on these same frames (last epoch ${pct(lastAcc)})` : '';
+    const tiles = [['Held-out accuracy', pct(m.val_accuracy), `${Math.round(m.val_accuracy * tot)} of ${tot} frames${picked}`],
+                   ['If it always guessed the commonest app', pct(Math.max(...rows) / tot), 'the bar to beat'],
+                   ['Thumbnail error (RMSE)', m.thumb_rmse.toFixed(3), '0 = perfect, on a 0–1 scale'],
+                   ['Mean-colour error (RMSE)', m.rgb_rmse.toFixed(3), '0 = perfect, on a 0–1 scale']];
+    $('#r-tiles').innerHTML = tiles.map(t => `<div class="card tile"><div class="label">${t[0]}</div><div class="value">${t[1]}</div><div class="hint">${t[2]}</div></div>`).join('');
+    $('#r-cm').innerHTML = `<table class="cm"><tr><th></th>${m.labels.map(l => `<th>${l}</th>`).join('')}</tr>` + cm.map((row, i) =>
+      `<tr><th>${m.labels[i]}</th>` + row.map((v, j) => { const f = rows[i] ? v / rows[i] : 0;
+        return `<td style="background:color-mix(in oklab,var(--s1) ${Math.round(f * 100)}%,var(--grid));color:${f > .5 ? '#fff' : 'var(--ink)'}" title="${v} of ${rows[i]} ${m.labels[i]} frames predicted as ${m.labels[j]}">${v}<small>${Math.round(f * 100)}%</small></td>`; }).join('') + '</tr>').join('') + '</table>' +
+      '<div class="note" style="margin-top:8px">Each cell: number of frames, and its share of that row.</div>';
+  } else { $('#r-tiles').innerHTML = ''; $('#r-cm').innerHTML = ''; }
+  curve(r.history);
+  const show = r.figures.filter(f => f !== 'confusion_matrix.png');
+  const cap = {'recon_thumb.png': 'Actual screen (left of each pair) and the estimate from the face (right)', 'recon_rgb.png': 'Mean screen colour: actual and estimated', 'reconstruction_gallery.png': 'Face, reconstruction, actual screen'};
+  $('#r-figs').innerHTML = show.map(f => `<div class="card"><h2>${cap[f] || f}</h2><img alt="${cap[f] || f}" src="/fig/${f}?t=${Date.now()}"></div>`).join('');
+  const ft = Object.entries(r.facetell || {}); $('#r-ft').hidden = !ft.length;
+  $('#r-ft-body').innerHTML = ft.map(([name, o]) => `<div style="margin-bottom:12px"><b>${name.replaceAll('_', ' ')}</b><table class="kv">` +
+    Object.entries(o || {}).filter(([, v]) => typeof v === 'number').map(([k, v]) => `<tr><td>${k.replaceAll('_', ' ')}</td><td>${Number.isInteger(v) ? v.toLocaleString() : v.toFixed(3)}</td></tr>`).join('') + '</table></div>').join('');
+}
+function curve(h) {
+  const box = $('#r-curve'); if (!h || !h.length) { box.innerHTML = '<div class="note">No training history yet.</div>'; $('#r-leg').innerHTML = ''; return; }
+  const W = Math.max(360, box.clientWidth || 520), H = 240, L = 40, R = 96, T = 10, B = 28, n = h.length;
+  const x = i => L + (W - L - R) * (n === 1 ? 0.5 : i / (n - 1)), y = v => T + (H - T - B) * (1 - v);
+  const S = [['train_acc', 'Training frames', '--muted'], ['val_acc', 'Held-out frames', '--ink']];
+  $('#r-leg').innerHTML = S.map(s => `<span><span class="swatch" style="background:var(${s[2]});height:3px;width:16px;border-radius:2px;vertical-align:middle"></span>${s[1]}</span>`).join('');
+  let g = '';
+  for (const v of [0, .25, .5, .75, 1]) g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(${v ? '--grid' : '--axis'})"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end" fill="var(--muted)">${v * 100}%</text>`;
+  const step = Math.ceil(n / 6); for (let i = 0; i < n; i += step) g += `<text x="${x(i)}" y="${H - 8}" text-anchor="middle" fill="var(--muted)">${h[i].epoch}</text>`;
+  g += `<text x="${W - R}" y="${H - 8}" text-anchor="end" fill="var(--muted)">epoch</text>`;
+  const ends = S.map(s => y(h[n - 1][s[0]])); if (Math.abs(ends[0] - ends[1]) < 14) { const mid = (ends[0] + ends[1]) / 2, up = ends[0] < ends[1] ? 0 : 1; ends[up] = mid - 7; ends[1 - up] = mid + 7; }
+  S.forEach((s, k) => {
+    g += `<polyline fill="none" stroke="var(${s[2]})" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${h.map((p, i) => x(i) + ',' + y(p[s[0]])).join(' ')}"/>`;
+    g += `<circle cx="${x(n - 1)}" cy="${y(h[n - 1][s[0]])}" r="4" fill="var(${s[2]})" stroke="var(--surface)" stroke-width="2"/><text x="${x(n - 1) + 10}" y="${ends[k] + 4}" fill="var(--ink2)">${Math.round(h[n - 1][s[0]] * 100)}% ${s[1].split(' ')[0].toLowerCase()}</text>`;
+  });
+  box.innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="Accuracy on training and held-out frames after each training epoch">${g}<line id="cx" y1="${T}" y2="${H - B}" stroke="var(--axis)" visibility="hidden"/><rect id="hit" x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" fill="transparent"/></svg>`;
+  const hit = box.querySelector('#hit'), cx = box.querySelector('#cx'), tip = $('#tip');
+  hit.onmousemove = ev => { const r = hit.getBoundingClientRect(), i = Math.max(0, Math.min(n - 1, Math.round((ev.clientX - r.left) / r.width * (n - 1))));
+    cx.setAttribute('x1', x(i)); cx.setAttribute('x2', x(i)); cx.setAttribute('visibility', 'visible');
+    tip.innerHTML = `<div><b>Epoch ${h[i].epoch}</b></div>` + S.map(s => `<div><span class="k">${s[1]}</span><span>${Math.round(h[i][s[0]] * 100)}%</span></div>`).join('');
+    tip.style.display = 'block'; tip.style.left = Math.min(ev.clientX + 14, innerWidth - 220) + 'px'; tip.style.top = (ev.clientY + 16) + 'px'; };
+  hit.onmouseleave = () => { tip.style.display = 'none'; cx.setAttribute('visibility', 'hidden'); };
+}
+
+/* ---------------- boot ---------------- */
+(async () => {
+  INFO = await api('/api/info'); LABELS = INFO.labels;
+  $('#tl-legend').innerHTML = LABELS.map(l => `<span>${sw(l)}${l}</span>`).join('') + `<span><span class="swatch" style="background:var(--none)"></span>not one of the apps</span><span><span class="swatch" style="background:var(--critical);height:6px"></span>wrong guess</span>`;
+  if (!INFO.model.trained) { $('#liveerr').hidden = false; $('#liveerr').textContent = 'No trained model yet. Record a session and train in the Pipeline tab.'; }
+  pollLive(); pollJob();
+  const want = $(`nav button[data-tab="${location.hash.slice(1)}"]`); if (want) want.click();   // e.g. /#data
+})();
+</script>
+</body>
+</html>

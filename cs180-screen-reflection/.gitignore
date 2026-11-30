@@ -1,0 +1,17 @@
+# This folder is a CODE-ONLY snapshot. The dataset and outputs are intentionally NOT
+# committed because they contain personal face/eye images (biometric data). Regenerate
+# them locally with the capture/train pipeline — see README.md.
+data/
+outputs/
+phone_test/
+*.jpg
+*.jpeg
+*.png
+*.pt
+*.pth
+*.mp4
+*.gif
+calibration.json
+__pycache__/
+*.pyc
+.DS_Store
