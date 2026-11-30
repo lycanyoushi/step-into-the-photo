@@ -1,0 +1,486 @@
+{
+ "scene": "/scene-bank/spacelab-crew.jpg",
+ "time": 4.8,
+ "size": [
+  1100,
+  724
+ ],
+ "note": "Per-cue distances from the photograph's own value; lower is better. Cues are narrow and do not measure everything these changes do.",
+ "results": [
+  {
+   "label": "baseline",
+   "on": [],
+   "method": "MediaPipe multiclass",
+   "compositing": "srgb",
+   "box": {
+    "left": 497,
+    "top": 345,
+    "right": 618,
+    "bottom": 571
+   },
+   "cues": {
+    "seam": 0.5279401041983666,
+    "detail": 0.36556523592904056,
+    "halo": 0.04367972494198419,
+    "exposure": 0.22299676763466048,
+    "contrast": 0.22944228174996562
+   },
+   "combined": 0.27792482289080345,
+   "detail": {
+    "visitor": 0.01197531319042851,
+    "scene": 0.01887556273490888
+   },
+   "halo": {
+    "visitor": 0.014944813680477152,
+    "scene": 0.05862453862246134,
+    "edges": [
+     39,
+     974
+    ]
+   },
+   "tone": {
+    "visitor": 0.49695801827907565,
+    "scene": 0.38613798655271525
+   },
+   "seam": {
+    "rim": 0,
+    "worst": 0.5279401041983666,
+    "pixels": 1836
+   },
+   "applied": {
+    "grain": null,
+    "defocus": null,
+    "isp": null,
+    "band": null,
+    "unmix": null
+   }
+  },
+  {
+   "label": "compositing",
+   "on": [
+    "compositing"
+   ],
+   "method": "MediaPipe multiclass",
+   "compositing": "linear",
+   "box": {
+    "left": 497,
+    "top": 345,
+    "right": 618,
+    "bottom": 571
+   },
+   "cues": {
+    "seam": 0.5555290457206593,
+    "detail": 0.36519184881141054,
+    "halo": 0.026690382958955726,
+    "exposure": 0.22301487499195172,
+    "contrast": 0.22991967168575245
+   },
+   "combined": 0.280069164833746,
+   "detail": {
+    "visitor": 0.011982361082391741,
+    "scene": 0.01887556273490888
+   },
+   "halo": {
+    "visitor": 0.03193415566350562,
+    "scene": 0.05862453862246134,
+    "edges": [
+     40,
+     974
+    ]
+   },
+   "tone": {
+    "visitor": 0.4969695997059345,
+    "scene": 0.38613798655271525
+   },
+   "seam": {
+    "rim": 0,
+    "worst": 0.5555290457206593,
+    "pixels": 1832
+   },
+   "applied": {
+    "grain": null,
+    "defocus": null,
+    "isp": null,
+    "band": null,
+    "unmix": null
+   }
+  },
+  {
+   "label": "matting",
+   "on": [
+    "matting"
+   ],
+   "method": "MediaPipe multiclass + band matte",
+   "compositing": "srgb",
+   "box": {
+    "left": 497,
+    "top": 345,
+    "right": 617,
+    "bottom": 572
+   },
+   "cues": {
+    "seam": 0.5282378383349159,
+    "detail": 0.37958288454433453,
+    "halo": 0.04567994654638194,
+    "exposure": 0.20714918069041666,
+    "contrast": 0.2288330951655888
+   },
+   "combined": 0.2778965890563275,
+   "detail": {
+    "visitor": 0.011710550815721256,
+    "scene": 0.018875286519328918
+   },
+   "halo": {
+    "visitor": 0.012645234077408026,
+    "scene": 0.05832518062378997,
+    "edges": [
+     36,
+     961
+    ]
+   },
+   "tone": {
+    "visitor": 0.4897727031409741,
+    "scene": 0.38831668896079063
+   },
+   "seam": {
+    "rim": 0,
+    "worst": 0.5282378383349159,
+    "pixels": 835
+   },
+   "applied": {
+    "grain": null,
+    "defocus": null,
+    "isp": null,
+    "band": {
+     "radius": 4,
+     "unknown": 13233
+    },
+    "unmix": null
+   }
+  },
+  {
+   "label": "unmixing",
+   "on": [
+    "unmixing"
+   ],
+   "method": "MediaPipe multiclass + unmixed",
+   "compositing": "srgb",
+   "box": {
+    "left": 497,
+    "top": 345,
+    "right": 618,
+    "bottom": 571
+   },
+   "cues": {
+    "seam": 0.5051827225014583,
+    "detail": 0.36570727846521023,
+    "halo": 0.04367972494198419,
+    "exposure": 0.22299676763466048,
+    "contrast": 0.22944228174996562
+   },
+   "combined": 0.2734017550586557,
+   "detail": {
+    "visitor": 0.011972632057626012,
+    "scene": 0.01887556273490888
+   },
+   "halo": {
+    "visitor": 0.014944813680477152,
+    "scene": 0.05862453862246134,
+    "edges": [
+     39,
+     974
+    ]
+   },
+   "tone": {
+    "visitor": 0.49695801827907565,
+    "scene": 0.38613798655271525
+   },
+   "seam": {
+    "rim": 0,
+    "worst": 0.5051827225014583,
+    "pixels": 1831
+   },
+   "applied": {
+    "grain": null,
+    "defocus": null,
+    "isp": null,
+    "band": null,
+    "unmix": {
+     "unmixed": 9739
+    }
+   }
+  },
+  {
+   "label": "imaging",
+   "on": [
+    "imaging"
+   ],
+   "method": "MediaPipe multiclass + radiance",
+   "compositing": "srgb",
+   "box": {
+    "left": 497,
+    "top": 345,
+    "right": 618,
+    "bottom": 571
+   },
+   "cues": {
+    "seam": 0.5123033071945011,
+    "detail": 0.3638066276206656,
+    "halo": 0.026606161674326508,
+    "exposure": 0.22435255231071138,
+    "contrast": 0.2248408917261584
+   },
+   "combined": 0.27038190810527263,
+   "detail": {
+    "visitor": 0.01200850791187937,
+    "scene": 0.01887556273490888
+   },
+   "halo": {
+    "visitor": 0.032018376948134836,
+    "scene": 0.05862453862246134,
+    "edges": [
+     39,
+     974
+    ]
+   },
+   "tone": {
+    "visitor": 0.4978266707420349,
+    "scene": 0.38613798655271525
+   },
+   "seam": {
+    "rim": 0,
+    "worst": 0.5123033071945011,
+    "pixels": 1837
+   },
+   "applied": {
+    "grain": null,
+    "defocus": null,
+    "isp": {
+     "strength": 0,
+     "gains": [
+      1.047379225772878,
+      1,
+      0.8077973529854504
+     ]
+    },
+    "band": null,
+    "unmix": null
+   }
+  },
+  {
+   "label": "optics",
+   "on": [
+    "optics"
+   ],
+   "method": "MediaPipe multiclass",
+   "compositing": "srgb",
+   "box": {
+    "left": 497,
+    "top": 345,
+    "right": 618,
+    "bottom": 571
+   },
+   "cues": {
+    "seam": 0.5279401041983666,
+    "detail": 0.36556523592904056,
+    "halo": 0.04367972494198419,
+    "exposure": 0.22299676763466048,
+    "contrast": 0.22944228174996562
+   },
+   "combined": 0.27792482289080345,
+   "detail": {
+    "visitor": 0.01197531319042851,
+    "scene": 0.01887556273490888
+   },
+   "halo": {
+    "visitor": 0.014944813680477152,
+    "scene": 0.05862453862246134,
+    "edges": [
+     39,
+     974
+    ]
+   },
+   "tone": {
+    "visitor": 0.49695801827907565,
+    "scene": 0.38613798655271525
+   },
+   "seam": {
+    "rim": 0,
+    "worst": 0.5279401041983666,
+    "pixels": 1836
+   },
+   "applied": {
+    "grain": null,
+    "defocus": null,
+    "isp": null,
+    "band": null,
+    "unmix": null
+   }
+  },
+  {
+   "label": "geometry",
+   "on": [
+    "geometry"
+   ],
+   "method": "MediaPipe multiclass",
+   "compositing": "srgb",
+   "box": {
+    "left": 497,
+    "top": 345,
+    "right": 618,
+    "bottom": 571
+   },
+   "cues": {
+    "seam": 0.5279401041983666,
+    "detail": 0.36556523592904056,
+    "halo": 0.04367972494198419,
+    "exposure": 0.22299676763466048,
+    "contrast": 0.22944228174996562
+   },
+   "combined": 0.27792482289080345,
+   "detail": {
+    "visitor": 0.01197531319042851,
+    "scene": 0.01887556273490888
+   },
+   "halo": {
+    "visitor": 0.014944813680477152,
+    "scene": 0.05862453862246134,
+    "edges": [
+     39,
+     974
+    ]
+   },
+   "tone": {
+    "visitor": 0.49695801827907565,
+    "scene": 0.38613798655271525
+   },
+   "seam": {
+    "rim": 0,
+    "worst": 0.5279401041983666,
+    "pixels": 1836
+   },
+   "applied": {
+    "grain": null,
+    "defocus": null,
+    "isp": null,
+    "band": null,
+    "unmix": null
+   }
+  },
+  {
+   "label": "all",
+   "on": [
+    "compositing",
+    "matting",
+    "unmixing",
+    "imaging",
+    "optics",
+    "geometry"
+   ],
+   "method": "MediaPipe multiclass + band matte + unmixed + radiance",
+   "compositing": "linear",
+   "box": {
+    "left": 497,
+    "top": 345,
+    "right": 617,
+    "bottom": 572
+   },
+   "cues": {
+    "seam": 0.3971245676765602,
+    "detail": 0.37646600555808696,
+    "halo": 0.05038327457780474,
+    "exposure": 0.21127667869066347,
+    "contrast": 0.22180735410969354
+   },
+   "combined": 0.2514115761225618,
+   "detail": {
+    "visitor": 0.011769382799632754,
+    "scene": 0.018875286519328918
+   },
+   "halo": {
+    "visitor": 0.007941906045985225,
+    "scene": 0.05832518062378997,
+    "edges": [
+     38,
+     961
+    ]
+   },
+   "tone": {
+    "visitor": 0.4923357512950897,
+    "scene": 0.38831668896079063
+   },
+   "seam": {
+    "rim": 0,
+    "worst": 0.3971245676765602,
+    "pixels": 835
+   },
+   "applied": {
+    "grain": null,
+    "defocus": null,
+    "isp": {
+     "strength": 0,
+     "gains": [
+      1.0475693955178151,
+      1,
+      0.8079062458600759
+     ]
+    },
+    "band": {
+     "radius": 4,
+     "unknown": 13233
+    },
+    "unmix": {
+     "unmixed": 11240
+    }
+   }
+  },
+  {
+   "label": "baseline-again",
+   "on": [],
+   "method": "MediaPipe multiclass",
+   "compositing": "srgb",
+   "box": {
+    "left": 497,
+    "top": 345,
+    "right": 618,
+    "bottom": 571
+   },
+   "cues": {
+    "seam": 0.5279401041983666,
+    "detail": 0.36556523592904056,
+    "halo": 0.04367972494198419,
+    "exposure": 0.22299676763466048,
+    "contrast": 0.22944228174996562
+   },
+   "combined": 0.27792482289080345,
+   "detail": {
+    "visitor": 0.01197531319042851,
+    "scene": 0.01887556273490888
+   },
+   "halo": {
+    "visitor": 0.014944813680477152,
+    "scene": 0.05862453862246134,
+    "edges": [
+     39,
+     974
+    ]
+   },
+   "tone": {
+    "visitor": 0.49695801827907565,
+    "scene": 0.38613798655271525
+   },
+   "seam": {
+    "rim": 0,
+    "worst": 0.5279401041983666,
+    "pixels": 1836
+   },
+   "applied": {
+    "grain": null,
+    "defocus": null,
+    "isp": null,
+    "band": null,
+    "unmix": null
+   }
+  }
+ ]
+}

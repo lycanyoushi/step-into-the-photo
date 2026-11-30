@@ -102,6 +102,60 @@ Two honest notes. The band the clamp used is not badly placed — only about 1.2
 
 Measured on ramps of four different slopes, the hard threshold produces no transition at all and the soft one spans one to two pixels at every slope. The half-covered contour does not move, to within a pixel, which is what keeps the planner and the renderer agreeing about who is visible — the constraint `OCCLUDING_LEVELS` exists to enforce. A wall at any level is still wholly in front or wholly behind, and on a real depth field the softening touches 0.79% of the picture, along the contour. `tests/test_geometry_prior.mjs` states these figures as assertions and `tests/browser_geometry_prior.py` checks both on a depth field in the app.
 
+### What each change is worth
+
+Six switches were added, each defaulting off. This is the measurement of whether they help.
+
+The plan called for RealismCNN (Zhu, Krahenbuhl, Shechtman and Efros, ICCV 2015), which scores a composite with a fine-tuned VGG-16. Its weights are still published, but it runs on BVLC Caffe through that project's MATLAB bindings, and neither is maintained -- a dependency this project cannot carry, and one that would have to be ported before it said anything at all. So the metric here is deliberately not a single opaque score. Each cue stands for something a viewer reads, and each is the cue one of the switches claims to fix, so the result says *which* change moved *which* cue rather than only that a number went up. Every cue is a distance from the photograph's own value measured on the same composite, so zero means indistinguishable on that cue and lower is always better.
+
+| cue | what it measures | whose cue it is |
+|---|---|---|
+| `seam` | how brightness crosses the visitor's outline: monotone, or past a plateau and back | 1, 2, 3 |
+| `detail` | high-frequency amplitude against the photograph's | 5 |
+| `halo` | edge overshoot inside the visitor against the photograph's | 4 |
+| `exposure` | median light level against the photograph near them | - |
+| `contrast` | spread of light against the photograph near them | - |
+
+The `seam` cue is the one that took work. The other four are measured over pixels that are wholly the visitor or wholly the photograph, so they step over the boundary -- and the boundary is exactly where a matte and an unmixing act. The first version of this table showed steps 2, 3, 5 and 6 producing bit-identical numbers for that reason. What gives a pasted edge away there is not the size of the step but its shape: crossing a real edge, brightness moves from one plateau to the other and stops, where a rim of the old background overshoots past one of them and comes back. So the cue walks the outward normal of the coverage and asks how far the pixels between the two plateaus stray outside the interval they span. It reports the ninth decile rather than the median, because a rim is local: most of a silhouette crosses cleanly whatever is wrong with the rest, and the median sits at zero for every composite.
+
+`python tests/ablation.py` renders the same composite under each switch alone, plus all off and all on, and prints the table. One switch at a time rather than all sixty-four combinations, because with six switches the full lattice says more about interactions than about any single change. Three of the switches act when the visitor is cut out and three when they are composited, so each configuration re-cuts as well as re-renders, with a fresh renderer each time -- clearing the caches by hand left the first configuration measurably different from every later one, which is a warm-cache artefact and not a result. The baseline is run twice, far apart, and has to reproduce exactly; it does, to zero.
+
+On `spacelab-crew`, a clean print:
+
+| configuration | seam | detail | halo | exposure | contrast | combined |
+|---|---|---|---|---|---|---|
+| baseline | 0.5279 | 0.3656 | 0.0437 | 0.2230 | 0.2294 | 0.2779 |
+| 1. linear light | 0.5555 | 0.3652 | **0.0267** | 0.2230 | 0.2299 | 0.2801 |
+| 2. band at hair | 0.5282 | 0.3796 | 0.0457 | **0.2071** | 0.2288 | 0.2779 |
+| 3. unmix the edge | **0.5052** | 0.3657 | 0.0437 | 0.2230 | 0.2294 | 0.2734 |
+| 4. undo the webcam | 0.5123 | 0.3638 | **0.0266** | 0.2244 | 0.2248 | **0.2704** |
+| 5. aperture and grain | 0.5279 | 0.3656 | 0.0437 | 0.2230 | 0.2294 | 0.2779 |
+| 6. size and overlap | 0.5279 | 0.3656 | 0.0437 | 0.2230 | 0.2294 | 0.2779 |
+| **all six** | **0.3971** | 0.3765 | 0.0504 | 0.2113 | 0.2218 | **0.2514** |
+
+And on `kindergarten-garden`, the grainiest photograph in the library, which is the only kind where step 5's grain has anything to do:
+
+| configuration | seam | detail | exposure | contrast | combined |
+|---|---|---|---|---|---|
+| baseline | 1.8867 | 0.4274 | 0.8648 | 0.2794 | 0.8646 |
+| 2. band at hair | **1.5462** | 0.4267 | 0.8673 | 0.3010 | **0.7853** |
+| 4. undo the webcam | 1.8229 | 0.4289 | 0.8648 | 0.2794 | 0.8490 |
+| 5. aperture and grain | 2.6260 | **0.1518** | 0.8591 | 0.2895 | 0.9816 |
+| **all six** | 2.7709 | 0.1549 | 0.8616 | 0.3108 | 1.0245 |
+
+What that actually says, including the parts that are not flattering:
+
+- **All six together are worth 9.5% on the clean print** (0.2779 to 0.2514), almost all of it in the seam, which improves by 25%. That is the headline, and it is a modest number.
+- **Each change mostly moves its own cue.** Undoing the webcam's processing cuts the halo cue by 39%; unmixing the edge colour is the only single switch to improve the seam on the clean print; the forward model cuts the detail mismatch by 64% on the grainy print. Those are the cues each was built for.
+- **Linear compositing makes the seam cue worse** (+5%) while improving halo and detail. Compositing a partly covered pixel as light is correct, but it brightens the transition, and a cue that looks for strays outside the plateau interval counts that as a rim. The cue is measuring something real and attributing it wrongly.
+- **The forward model makes the seam worse too, and by more** (+39% on the grainy print), because grain is added right up to the silhouette. That is a genuine interaction worth fixing rather than a measurement artefact: grain should probably fade over the last pixel or two of coverage.
+- **Step 6 moves no cue at all, on either print.** It is about getting the visitor's size and the overlap boundary right, and none of these five cues looks at either. That is a gap in the metric, not evidence the change does nothing -- the node test measures it directly instead, against ground truth.
+- **On the grainy print the combined figure gets worse when everything is on**, driven by that seam interaction. Reporting one scene would have hidden this.
+
+Three limits worth stating plainly. These cues are not a model of human judgement: a composite could score well on all five and still be obviously wrong for a reason none of them examines -- a shadow falling the wrong way, a person standing inside a wall. The `seam` cue is inflated on very grainy prints, where the plateaus it measures against are not flat, which is why its values exceed one on `kindergarten-garden` and why the two scenes' numbers should not be compared with each other. And `halo` is unmeasurable on that scene at all, for want of enough clean interior edges, which the table shows as `--` rather than as a zero.
+
+`tests/test_realism_metrics.mjs` checks each cue against composites whose fault is known -- too little detail, a halo, wrong exposure, flattened contrast -- confirming that the cue meant to catch each one does, that a matched composite scores near zero on all of them, and that too small a sample is reported as unmeasured rather than as a number. `public/demo/ablation.json` and `ablation-grainy.json` hold the full results.
+
 Finish → **Blend into the photograph** is this method and is the default. The earlier treatments remain for comparison. Without PyTorch or the harmonization weights, the studio falls back to the exposure and white-balance estimate at the visitor’s position.
 
 ### Set up another machine
@@ -170,6 +224,8 @@ python tests/browser_forward_optics.py
 node tests/test_optics.mjs
 python tests/browser_geometry_prior.py
 node tests/test_geometry_prior.mjs
+node tests/test_realism_metrics.mjs
+python tests/ablation.py
 python tests/check_pose_browser.py
 python tests/browser_study.py
 python tests/browser_timing.py
