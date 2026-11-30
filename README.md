@@ -64,6 +64,18 @@ The same switch replaces the erosion on the photograph's own foreground layer. A
 
 `tests/test_foreground_estimate.mjs` states these figures as assertions and `tests/browser_foreground_unmix.py` checks both paths in the app. One thing it records rather than asserts away: the shipped path writes each decontaminated colour back into the buffer it is still scanning, so a later pixel fits its colour line against neighbours already altered and its coverage is order dependent. The unmixed path writes no colour during that sweep, so the two disagree on about a tenth of a percent of mixed pixels.
 
+### Camera processing
+
+A webcam does not hand over radiance. It hands over a picture it has already finished: white balanced to its own guess at the room light, tone mapped, and sharpened, because a sharpened picture looks better on a video call. Compositing that into a photograph stacks one camera's opinion on another's, and the sharpening is the part that gives the insertion away even when the exposure matches — a photograph has no haloes around a person's shoulders.
+
+Finish → **Undo the webcam's processing** measures both and takes them back out, in linear light, before anything else runs. The cast is estimated with the Minkowski-norm estimator of Finlayson and Trezzi at p = 6, which sits between grey world and the white patch and so survives a face filling the frame; it is normalised on green, so the cast goes and the exposure stays, which remains `PhotographicMatch`'s business. A known cast is recovered to within 0.008 and a neutral picture is left alone to within 0.001.
+
+Sharpening is read off the overshoot it leaves. An unsharp mask sends `I` to `I + k(I - G*I)`, which at a step of height `h` peaks at about `h/2`, so the bright side should overshoot its plateau by about `k/2` of the step and `k` should be twice the overshoot ratio. Measured against known strengths that reads about 27% low, consistently, because the peak is sampled at a pixel rather than at the continuous maximum and the plateau it is compared against was lifted by the same mask — so the constant is calibrated rather than derived, and the test holds it to the strengths it was calibrated on. Undoing it is the fixed point of `I = I_s + k(G*I - I)`, which converges only for strengths below one; six sweeps rather than three, since at `k = 0.6` three leave a sixth of the halo and six leave a twenty-fifth. Given strengths of 0.2 to 0.8 the estimate lands within 0.03 and removes 78% to 99% of the error, measured end to end with no knowledge of the true strength.
+
+Two honest limits. The estimate assumes a one-pixel radius, so a camera that sharpened more broadly reads as a stronger narrow mask: it removes the overshoot it can see and leaves the rest. And on the bundled recording the estimator reports no sharpening at all, which is correct — it is a compressed video file rather than a live stream — so that half of the switch only shows on a real camera. The cast half shows either way, and on that recording it falls from 0.240 to 0.001.
+
+`PhotoProfile` in the same module measures the other chain: the photograph's black and white points in radiance, its own cast, and the power law through its median, which is the simplest curve that inverts in closed form. It corrects nothing — it is the description the forward model reads. `tests/test_imaging_profile.mjs` states the figures above as assertions and `tests/browser_undo_isp.py` checks the switch reaches the live matte and rewrites colour without disturbing coverage.
+
 Finish → **Blend into the photograph** is this method and is the default. The earlier treatments remain for comparison. Without PyTorch or the harmonization weights, the studio falls back to the exposure and white-balance estimate at the visitor’s position.
 
 ### Set up another machine
@@ -126,6 +138,8 @@ python tests/browser_band_matte.py
 node tests/test_band_matte.mjs
 python tests/browser_foreground_unmix.py
 node tests/test_foreground_estimate.mjs
+python tests/browser_undo_isp.py
+node tests/test_imaging_profile.mjs
 python tests/check_pose_browser.py
 python tests/browser_study.py
 python tests/browser_timing.py

@@ -2,6 +2,7 @@ import { SceneRenderer } from './engine.js';
 import { PersonCutout } from './media.js';
 import { matting } from './band-matte.js';
 import { unmixing } from './foreground-estimate.js';
+import { imaging } from './imaging-profile.js';
 import {
   createPoseRig,
   padForPose,
@@ -994,6 +995,15 @@ function attach() {
     band.checked = matting.mode === 'band';
     band.onchange = () => {
       matting.mode = band.checked ? 'band' : 'colorline';
+      if (S.raw && !S.sourceMask) guarded(recutPerson);
+      else view('composite');
+    };
+  }
+  const isp = $('undo-isp');
+  if (isp) {
+    isp.checked = imaging.mode === 'radiance';
+    isp.onchange = () => {
+      imaging.mode = isp.checked ? 'radiance' : 'encoded';
       if (S.raw && !S.sourceMask) guarded(recutPerson);
       else view('composite');
     };

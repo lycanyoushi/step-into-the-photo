@@ -3,6 +3,7 @@ import { LiveMatte, floorSupport, subjectExtent, refineCameraEdge, featherCatego
 import { MatteMotion } from './matte-motion.js';
 import { bandMatte, fineCategories, matting } from './band-matte.js';
 import { unmixEdge, unmixing } from './foreground-estimate.js';
+import { WebcamProfile, imaging } from './imaging-profile.js';
 
 const vendor = new URL('./vendor/mediapipe/', import.meta.url);
 let modelPromise, detailPromise;
@@ -68,6 +69,8 @@ export class PersonCutout {
     this.method = null;
     this.band = null;
     this.unmix = null;
+    this.isp = null;
+    this.webcam?.reset();
   }
 
   async frame(source, { mask = null, mirror = false, time = undefined } = {}) {
@@ -325,6 +328,14 @@ export class PersonCutout {
       // it can be separated at once, including the part of the widened band that
       // the single-sample pull declines to touch.
       this.unmix = unmixing.mode === 'multilevel' ? unmixEdge(donor) : null;
+      // Last, because the webcam's own processing was applied last: undo the
+      // sharpening and the white balance it guessed, so what leaves here is
+      // proportional to radiance rather than to one camera's opinion of it.
+      // Matching that radiance to the photograph remains someone else's job.
+      if (imaging.mode === 'radiance') {
+        this.webcam ??= new WebcamProfile();
+        this.isp = this.webcam.measure(donor).apply(donor);
+      } else this.isp = null;
       ctx.clearRect(0, 0, w, h);
       ctx.putImageData(donor, box.x, box.y);
       if (useMotion && !prediction && (this.detailFrames ?? 0) > 2 && Math.max(w, h) > 640) {
@@ -336,7 +347,8 @@ export class PersonCutout {
       this.method =
         (detailed ? 'MediaPipe multiclass' : 'MediaPipe') +
         (this.band ? ' + band matte' : '') +
-        (this.unmix ? ' + unmixed' : '');
+        (this.unmix ? ' + unmixed' : '') +
+        (this.isp ? ' + radiance' : '');
       return this.output;
     }
     ctx.save();
