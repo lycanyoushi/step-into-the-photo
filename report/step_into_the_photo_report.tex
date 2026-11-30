@@ -1,0 +1,473 @@
+\documentclass[10pt,letterpaper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=0.85in,top=0.75in,bottom=0.8in]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{hyperref}
+
+\definecolor{ours}{HTML}{1F5FA8}
+\definecolor{ink}{HTML}{4A3F38}
+\definecolor{good}{HTML}{1F6F3F}
+\definecolor{bad}{HTML}{A33A2A}
+
+\hypersetup{colorlinks=true,urlcolor=ours,linkcolor=ours,citecolor=black,
+  pdftitle={Step Into the Photo: plan, findings and implementation}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4.2pt}
+\frenchspacing
+
+\titleformat{\section}{\large\bfseries\color{ours}}{\thesection.}{0.5em}{}
+\titlespacing*{\section}{0pt}{12pt}{4pt}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.5em}{}
+\titlespacing*{\subsection}{0pt}{9pt}{2pt}
+\setcounter{secnumdepth}{1}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\up}{\textcolor{good}{\textbf{better}}}
+\newcommand{\dn}{\textcolor{bad}{\textbf{worse}}}
+
+\begin{document}
+
+{\LARGE\bfseries Step Into the Photo}\\[3pt]
+{\small Tan Ee Khai, Alex Siek Min Ping, Chong Su Ying, Ang Cheng Jun Lucas\\
+CS180/280A Final Project \quad$\cdot$\quad Plan, findings and implementation \quad$\cdot$\quad 29 November 2026}
+
+\vspace{2pt}\hrule\vspace{4pt}
+
+This report traces one line through the project: what the proposal committed to, what the
+first working build got right and wrong, what we read when it was not good enough, and what
+that reading turned into. The eight commits it describes add 6{,}834 lines across 33 files
+between 26 and 29 November. Every one of them is a switch that defaults \emph{off}, so the
+build still does what it did before and the two can be rendered side by side.
+
+\section{The plan we started from}
+
+The proposal of 17 November asked a live visitor to step into a photograph they bring
+themselves, with an ordinary webcam, choosing which photographed person stands in front of
+them. Two questions were put:
+
+\begin{itemize}[leftmargin=1.1em,itemsep=1pt,topsep=2pt]
+\item On an unfamiliar family photo, how much setup time does one-tap selection save, and
+  when do viewers notice errors a hand trace would have avoided?
+\item Does matching the visitor to the photo's look beat a simple fix such as turning them
+  gray?
+\end{itemize}
+
+The scope was drawn deliberately tight. SAM~2 and MediaPipe are \emph{inputs}, not
+contributions: one outlines the tapped subject once per photograph, the other cuts the
+moving person out of each webcam frame. The part we write is everything after that --- making
+the visitor belong. The viewpoint is fixed, the original people stay exactly as
+photographed, and the draw order puts the visitor wholly behind the chosen person, so
+leaning and peeking work and a hand on a shoulder does not.
+
+The proposal was explicit about the order of attack, and about its own guess at the problem:
+``a correct outline still leaves a sharp, colorful webcam person pasted into a faded, grainy
+picture.'' Tones first, by measuring the tapped person rather than the whole picture.
+\textbf{Softness and grain were to follow only if viewers still named them.} That conditional
+is the hinge this report turns on.
+
+\section{Where it stood at the check-in}
+
+By 23 November the pipeline of the proposal existed and ran: tap-to-select, live matting,
+placement with depth, replacement with inpainting, a pose editor, and appearance matching
+through PCT-Net reused as a colour table so it stays steady while a person moves. The
+measured claims in the check-in notes were modest and real --- average RGB error inside one
+subject's outline fell from 15.31 to 12.40 out of 255, about 19\%, and a laptop processed a
+recorded camera input at 25.02~fps over 30 seconds.
+
+What the same notes said next is the useful part: \emph{``Her sleeve is closer to the
+original. Her shirt is too gray and her eyes still look softer.''}
+
+That is the proposal's conditional being met. Viewers --- us, first --- were still naming
+softness and texture after the tones had been matched. So the next move was not to tune the
+colour transfer further. It was to ask what else about a webcam person pasted into a
+photograph is wrong, and whether any of it is already solved somewhere.
+
+\section{What we looked up, and what we did with it}
+
+We read around three questions: how a partly covered pixel should be handled, what a camera
+does to a picture before it hands it over, and how anyone has scored whether a composite
+looks real. The sources below are the ones that left a mark on the code, or on a decision not
+to write any. The right-hand column is the honest outcome, including four we deliberately did
+not use.
+
+\vspace{3pt}
+\begin{tabularx}{\textwidth}{L{4.1cm} X L{4.3cm}}
+\toprule
+\textbf{Source} & \textbf{What it offered} & \textbf{Outcome} \\
+\midrule
+Smith \& Blinn, \emph{Blue Screen Matting}, SIGGRAPH 1996
+  & States the matting problem plainly: $I=\alpha F+(1-\alpha)B$ is three equations in six
+    unknowns, unsolvable without more information.
+  & Framed step 3; used as the problem statement, not an algorithm. \\
+Germer, Uelwer, Conrad \& Harmeling, \emph{Fast Multi-Level Foreground Estimation}, ICPR 2020
+  & Solves for $F$ and $B$ coarse to fine by assuming each varies smoothly, coupled most
+    strongly across a step in $\alpha$.
+  & \textbf{Adopted} as step 3, with a bilinear rather than nearest prolongation. \\
+He, Sun \& Tang, guided image filtering and its fast variant
+  & Fits a local linear model of coverage against the image; guided feathering is posed with
+    a binary mask.
+  & \textbf{Adopted} as step 2, and reused for the outline matting in step 3. \\
+Finlayson \& Trezzi, \emph{Shades of Gray and Colour Constancy}, CIC 2004
+  & Minkowski-norm illuminant estimate at $p=6$, sitting between grey world and white patch.
+  & \textbf{Adopted} as half of step 4. \\
+Newson, Delon \& Galerne, \emph{Realistic Film Grain Rendering}, IPOL 2017
+  & Grain is a count of developed crystals, so a Boolean model makes the local indicator
+    Bernoulli at $u$ and the deviation go as $\sqrt{u(1-u)}$.
+  & \textbf{Adopted} as half of step 5 --- as one candidate shape, not as the answer. \\
+Bhatnagar \& Ramkumar, Stanford EE367 report on noise and blur for AR content
+  & Argues an insertion should be put through the host image's imaging chain rather than
+    cosmetically matched to it.
+  & Shaped the \emph{order} of steps 4 and 5; contributed no algorithm. \\
+Zhu, Kr\"ahenb\"uhl, Shechtman \& Efros, RealismCNN, ICCV 2015
+  & A fine-tuned VGG-16 that scores how real a composite looks. This was the planned metric.
+  & \textbf{Rejected}: runs on BVLC Caffe through its MATLAB bindings, neither maintained.
+    Replaced by step 7. \\
+RVM, VideoMatt, MODNet, MatAnyone (2020--2025)
+  & Stronger live matting than MediaPipe gives, several with temporal consistency.
+  & \textbf{Not adopted}: they replace the input model, where the proposal's contribution is
+    everything downstream of it. \\
+Wan et al., \emph{Bringing Old Photos Back to Life}, CVPR 2020
+  & Restores the degraded photograph instead of degrading the visitor.
+  & \textbf{Not adopted}: the premise is that the original people stay exactly as
+    photographed. We move the visitor toward the print, never the print toward the visitor. \\
+DESOBA, object shadow generation
+  & Learns a plausible shadow for an inserted object.
+  & \textbf{Not adopted}: the studio already reads shadow direction and depth from the
+    photograph's own shadows; this would be a further network to ship. \\
+\bottomrule
+\end{tabularx}
+
+\section{What we built}
+
+Seven steps, in dependency order --- each needs the one before it to mean anything. There is
+no point unmixing the colour of a pixel whose coverage is wrong, and no point modelling the
+photograph's grain while the webcam's own sharpening is still in the picture.
+
+\vspace{3pt}
+\begin{tabularx}{\textwidth}{@{}c L{4.4cm} X@{}}
+\toprule
+\textbf{\#} & \textbf{Switch under Finish} & \textbf{What it replaces} \\
+\midrule
+1 & Composite in linear light & Canvas 2D blending the stored values, which are roughly the
+    $1/2.2$ power of the light they stand for \\
+2 & Widen the band at hair & One soft edge width for every material, hair and sleeve alike \\
+3 & Unmix the edge colour & One clean foreground sample along the matte normal, where one can
+    be found at all \\
+4 & Undo the webcam's processing & Treating the camera's finished picture as if it were
+    radiance \\
+5 & Defocus and grain as the photograph made them & A Gaussian blur, and a grain curve whose
+    shape was assumed rather than measured \\
+6 & Weigh the evidence for size and overlap & A clamp on the face-to-height ratio, and a hard
+    threshold on depth \\
+7 & \emph{(measurement, not a switch)} & Nothing --- it measures the other six \\
+\bottomrule
+\end{tabularx}
+
+\subsection{1 --- Linear light}
+A partly covered pixel blended in stored values comes out too dark. The size of the error
+depends on the contrast the matte straddles: 60 levels of 255 at a half-covered pixel between
+white and black, 73 at the worst combination, about 18 across a lit face against a dark
+interior. A fully opaque pixel is identical either way, so this changes soft edges only ---
+which is exactly where hair, glasses and any softened outline live.
+
+\subsection{2 --- A band whose width knows what it crosses}
+The segmenter runs at 256 square, so its edge arrives upsampled and soft by the same few
+pixels whatever it crosses. The multiclass model already labels hair and accessories apart
+from skin and clothing, and that label was being thrown away. Keeping it widens the uncertain
+band to 3.4 model pixels at hair and 2.2 at an accessory, leaving skin and clothing at about
+one, and coverage is then solved inside the band against the camera pixels.
+
+Two details mattered more than the filter itself. Handing the filter the model's own soft ramp
+instead of a binary decision asks it to preserve a softness that came from upsampling rather
+than from the picture, and it answers with a halo at about three-quarters contrast. And one
+pass is not enough: the hard decision calls a faint strand background, so the first pass's own
+fit is what tells the second pass the strand was there. On a synthetic hairline, coverage on a
+strand goes $0.07 \rightarrow 0.60 \rightarrow 0.79 \rightarrow 0.87$ over three passes while
+the gaps between strands stay below 0.03. Two is the shipped setting. Fitting at quarter scale
+and applying at full costs 21~ms per frame at $520\times700$ against 65~ms, and scored
+\emph{better}, because averaging the statistics conditions the fit.
+
+\subsection{3 --- Separating the two colours behind one pixel}
+The shipped treatment pulls a mixed pixel toward the one clean foreground sample it finds
+along the normal, and declines to act when it cannot find one --- so the thin strands step 2
+had just recovered were precisely what it skipped. Solving for $F$ and $B$ instead drops the
+error at a mixed pixel from about 50 of 255 per channel to 5.3 on a soft outline, and from 46
+to 16.6 on hair.
+
+The hair figure is the honest limit of the method. A one-pixel strand at half coverage
+contributes only half its own colour to what was recorded, so its neighbours outvote it, and
+strand interiors six pixels in improve only from 45 to 32. That is the correct trade --- it is
+what makes a strand come out hair-coloured rather than room-coloured --- but it is not a
+reconstruction, and recomposing $\alpha F + (1-\alpha)B$ measures directly how far the
+smoothness assumption had to override the evidence: within 0.32 of 255 on a soft outline, 6.9
+on hair.
+
+\textbf{The part that changed shape mid-build.} This step was also meant to let us delete an
+erosion applied to the photograph's own foreground layer. It could not. The test showed the
+unmixed rim sitting 413 away from the subject and 81.8 from the room, because a selection
+outline takes a thin rim of the \emph{room} with it, and those pixels are whole room rather
+than a mixture --- so no colour method recovers a subject from them. The erosion was covering
+a \emph{coverage} error, not a colour one. The second half of the step became outline matting
+instead: the outline's neighbourhood becomes an uncertain band and the photograph decides
+where inside it the edge falls. On a disc of radius 60 outlined at 62, the erosion leaves the
+half-covered contour 2.5~px out; matting lands it 0.5~px out, and the room the layer carries
+at usable coverage goes from 233 pixels to none.
+
+\subsection{4 --- Undoing the camera before matching anything}
+A webcam does not hand over radiance. It hands over a picture it has already finished: white
+balanced to its own guess at the room light, tone mapped, and sharpened, because a sharpened
+picture looks better on a video call. Compositing that into a photograph stacks one camera's
+opinion on another's, and the sharpening is the part that gives the insertion away even when
+the exposure matches --- a photograph has no haloes around a person's shoulders.
+
+A known cast is recovered to within 0.008 and a neutral picture left alone to within 0.001.
+Sharpening is read off the overshoot it leaves: an unsharp mask should make the bright side
+overshoot its plateau by about $k/2$ of the step, so $k$ should be twice the overshoot ratio.
+Measured against known strengths that reads about 27\% low, consistently, because the peak is
+sampled at a pixel rather than at its continuous maximum and the plateau it is compared
+against was lifted by the same mask. \textbf{So the constant is calibrated, not derived} ---
+the test says so, and holds it to the strengths it was calibrated on. Given strengths of 0.2
+to 0.8 the estimate lands within 0.03 and removes 78\% to 99\% of the error end to end, with
+no knowledge of the true strength.
+
+\subsection{5 --- The photograph's own optics}
+A lens out of focus convolves with the shape of its aperture, not with a Gaussian. The two are
+not interchangeable: a Gaussian of equal width leaves a soft shoulder on every edge, where a
+disc holds contrast almost to the edge of the circle of confusion and then stops. A point of
+light becomes a uniform plateau with a hard rim --- 441 pixels covered against a disc area of
+441, every one carrying the same value --- which is what a Gaussian cannot do.
+
+The grain half produced the most interesting empirical result in the project. The code already
+assumed a density dependence (a triangle with a floor at 0.36), so what this changes is an
+assumed shape for a measured one. \textbf{Across the twenty library photographs, no single
+shape wins.} Eighteen yield a curve; of those the triangle fits eight best and the Boolean
+model six, and four have no measurable dependence at all. Some are emphatic ---
+\texttt{spacelab-crew} fits the triangle at $R^2$ 0.95 where the Boolean model manages 0.56,
+and \texttt{grace-hopper} rejects both at $-2.4$ and $-10.4$, so flat is plainly right. That
+spread is the whole argument for fitting per photograph rather than committing to one model.
+The fit is selected on residual rather than $R^2$, because a photograph with no density
+dependence has no variance for $R^2$ to be a fraction of --- the flat case is exactly the one
+the usual measure is undefined on, and it is a real answer rather than a tie.
+
+\subsection{6 --- Weighing evidence instead of clamping it}
+The face-to-height ratio was measured off the cutout and clamped to $[0.085, 0.115]$, which
+discards two different things at once: how reliable the measurement was, and how much the
+ratio really varies between people. Keeping them apart, measurement precision follows from the
+two pixel counts it is made of, so a 13-pixel face is known ten times less precisely than a
+130-pixel one (sd 0.013 against 0.0013), and that is combined with the adult population
+distribution by the usual conjugate update. A ratio measured at 0.128 on a small cutout comes
+back at 0.104, the measurement carrying 14\% of the weight; the same ratio on a large cutout
+comes back at 0.126 with 94\%. Against a simulated population of four thousand with the
+measurement noise their pixel counts imply, RMS error is 40\% below the clamp's on a small
+cutout (0.0053 against 0.0088) and no worse on a large one.
+
+For occlusion, the comment in the shipped code was right that widening the threshold \emph{in
+depth} makes a flat surface inside a gradual ramp half-cover the visitor everywhere. But the
+softness wanted is not in depth, it is in \emph{space}. Dividing the depth margin by the local
+depth gradient gives exactly that: where depth changes by $g$ levels per pixel, a window of
+$g \times \text{feather}$ spans a fixed number of pixels whatever $g$ is, and where $g$ is
+zero the window closes and the step is hard again, with no special case needed. One to two
+pixels at every slope tested, the half-covered contour stationary to within a pixel, and
+0.79\% of a real depth field touched.
+
+\section{Measuring whether any of it helped}
+
+The plan named RealismCNN as the judge. It is unavailable in practice, so step 7 builds
+something narrower and more legible instead: five cues, each standing for something a viewer
+actually reads, and each the cue that one of the six switches claims to fix. Every cue is a
+distance from the photograph's own value measured on the same composite, so zero means
+indistinguishable on that cue and lower is always better.
+
+\vspace{3pt}
+\begin{tabularx}{\textwidth}{@{}L{1.9cm} X L{2.2cm}@{}}
+\toprule
+\textbf{Cue} & \textbf{What it measures} & \textbf{Whose cue} \\
+\midrule
+\texttt{seam} & How brightness crosses the visitor's outline: monotone, or past a plateau and
+  back again & steps 1, 2, 3 \\
+\texttt{detail} & High-frequency amplitude against the photograph's & step 5 \\
+\texttt{halo} & Edge overshoot inside the visitor against the photograph's & step 4 \\
+\texttt{exposure} & Median light level against the photograph near them & --- \\
+\texttt{contrast} & Spread of light against the photograph near them & --- \\
+\bottomrule
+\end{tabularx}
+
+\vspace{4pt}
+The \texttt{seam} cue is the one that took work, and it exists because of a failure in the
+first version of this table. The other four are measured over pixels that are wholly the
+visitor or wholly the photograph, so they step straight over the boundary --- and the boundary
+is exactly where a matte and an unmixing act. Steps 2, 3, 5 and 6 came back \textbf{bit
+identical} to the baseline for that reason. What gives a pasted edge away there is not the
+size of the step but its shape: crossing a real edge, brightness moves from one plateau to the
+other and stops, where a rim of the old background overshoots past one of them and comes back.
+So the cue walks the outward normal of the coverage and asks how far the pixels between the
+two plateaus stray outside the interval they span. It reports the ninth decile rather than the
+median, because a rim is local --- most of a silhouette crosses cleanly whatever is wrong with
+the rest, and the median sits at zero for every composite.
+
+\texttt{python tests/ablation.py} renders the same composite under each switch alone, plus all
+off and all on. One switch at a time rather than all sixty-four combinations, because with six
+switches the full lattice says more about interactions than about any single change. Three of
+the switches act when the visitor is cut out and three when they are composited, so each
+configuration re-cuts as well as re-renders, with a fresh renderer each time --- clearing the
+caches by hand left the first configuration measurably different from every later one, which
+is a warm-cache artefact and not a result. The baseline is run twice, far apart, and
+reproduces exactly.
+
+\subsection{On \texttt{spacelab-crew}, a clean print}
+
+\begin{tabularx}{\textwidth}{@{}X r r r r r r@{}}
+\toprule
+\textbf{Configuration} & \texttt{seam} & \texttt{detail} & \texttt{halo} & \texttt{exposure} &
+\texttt{contrast} & \textbf{combined} \\
+\midrule
+baseline & 0.5279 & 0.3656 & 0.0437 & 0.2230 & 0.2294 & 0.2779 \\
+1. linear light & 0.5555 & 0.3652 & \textbf{0.0267} & 0.2230 & 0.2299 & 0.2801 \\
+2. band at hair & 0.5282 & 0.3796 & 0.0457 & \textbf{0.2071} & 0.2288 & 0.2779 \\
+3. unmix the edge & \textbf{0.5052} & 0.3657 & 0.0437 & 0.2230 & 0.2294 & 0.2734 \\
+4. undo the webcam & 0.5123 & 0.3638 & \textbf{0.0266} & 0.2244 & 0.2248 & \textbf{0.2704} \\
+5. aperture and grain & 0.5279 & 0.3656 & 0.0437 & 0.2230 & 0.2294 & 0.2779 \\
+6. size and overlap & 0.5279 & 0.3656 & 0.0437 & 0.2230 & 0.2294 & 0.2779 \\
+\textbf{all six} & \textbf{0.3971} & 0.3765 & 0.0504 & 0.2113 & 0.2218 & \textbf{0.2514} \\
+\midrule
+baseline, re-run & 0.5279 & 0.3656 & 0.0437 & 0.2230 & 0.2294 & 0.2779 \\
+\bottomrule
+\end{tabularx}
+
+\subsection{On \texttt{kindergarten-garden}, the grainiest photograph in the library}
+
+\begin{tabularx}{\textwidth}{@{}X r r r r r r@{}}
+\toprule
+\textbf{Configuration} & \texttt{seam} & \texttt{detail} & \texttt{halo} & \texttt{exposure} &
+\texttt{contrast} & \textbf{combined} \\
+\midrule
+baseline & 1.8867 & 0.4274 & --- & 0.8648 & 0.2794 & 0.8646 \\
+1. linear light & 1.8726 & 0.4272 & --- & 0.8648 & 0.2794 & 0.8610 \\
+2. band at hair & \textbf{1.5462} & 0.4267 & --- & 0.8673 & 0.3010 & \textbf{0.7853} \\
+3. unmix the edge & 1.9499 & 0.4274 & --- & 0.8648 & 0.2806 & 0.8807 \\
+4. undo the webcam & 1.8229 & 0.4289 & --- & 0.8648 & 0.2794 & 0.8490 \\
+5. aperture and grain & 2.6260 & \textbf{0.1518} & --- & 0.8591 & 0.2895 & 0.9816 \\
+6. size and overlap & 1.8867 & 0.4274 & --- & 0.8648 & 0.2794 & 0.8646 \\
+\textbf{all six} & 2.7709 & 0.1549 & --- & 0.8616 & 0.3108 & 1.0245 \\
+\bottomrule
+\end{tabularx}
+
+\vspace{2pt}
+{\small A dash is a cue that could not be measured at all --- this photograph has too few
+clean interior edges for the overshoot comparison, which the harness reports rather than
+recording as a zero. The two scenes' numbers should not be compared with each other.}
+
+\section{What worked, and what did not}
+
+\subsection{What worked}
+\begin{itemize}[leftmargin=1.1em,itemsep=2pt,topsep=2pt]
+\item \textbf{All six together are worth 9.5\% on the clean print} (0.2779 to 0.2514), almost
+  all of it in the seam, which improves by 25\%. That is the headline, and it is a modest
+  number honestly obtained.
+\item \textbf{Each change mostly moves its own cue.} Undoing the webcam's processing cuts the
+  halo cue by 39\%; unmixing the edge colour is the only single switch to improve the seam on
+  the clean print; the forward model cuts the detail mismatch by 64\% on the grainy print.
+  Those are the cues each was built for, which is weak evidence that the mechanism is the one
+  claimed rather than an incidental side effect.
+\item \textbf{The band matte is the best single switch on a grainy print} (0.8646 to 0.7853,
+  9\% better) and improves its seam by 18\%.
+\item \textbf{The baseline reproduces to zero drift}, twice, far apart in the run.
+\end{itemize}
+
+\subsection{What did not}
+\begin{itemize}[leftmargin=1.1em,itemsep=2pt,topsep=2pt]
+\item \textbf{Linear compositing makes the seam cue worse} ($+5\%$) while improving halo and
+  detail. Compositing a partly covered pixel as light is correct, but it brightens the
+  transition, and a cue that looks for strays outside the plateau interval counts that as a
+  rim. The cue is measuring something real and attributing it wrongly.
+\item \textbf{The forward model makes the seam worse, and by more} ($+39\%$ on the grainy
+  print), because grain is applied right up to the silhouette. That is a genuine interaction
+  worth fixing rather than a measurement artefact --- grain should probably fade over the last
+  pixel or two of coverage.
+\item \textbf{On the grainy print the combined figure gets worse with everything on}, 0.8646
+  to 1.0245, driven by that interaction. Reporting one scene would have hidden it.
+\item \textbf{Step 6 moves no cue at all, on either print.} None of the five cues looks at how
+  tall the visitor is drawn or where the occlusion boundary falls. That is a gap in the
+  metric, not evidence the change does nothing --- its node test measures it directly against
+  ground truth instead.
+\item \textbf{Defocus rarely engages on this library.} Every scene in it has edges sharper
+  than an upscaled webcam frame, so the correct action is to do nothing, and that is what
+  happens. The browser check therefore has to demonstrate the disc against a deliberately
+  softened print.
+\item \textbf{Half of step 4 cannot be shown on the bundled recording.} The estimator reports
+  no sharpening on it, which is correct --- it is a compressed video file, not a live stream
+  --- so that half only shows on a real camera. The cast half shows either way, falling from
+  0.240 to 0.001.
+\end{itemize}
+
+\subsection{Three things the measurements cannot settle}
+These cues are not a model of human judgement. A composite could score well on all five and
+still be obviously wrong for a reason none of them examines --- a shadow falling the wrong
+way, a person standing inside a wall. The \texttt{seam} cue is inflated on very grainy prints,
+where the plateaus it measures against are not flat, which is why its values exceed one on
+\texttt{kindergarten-garden}. And the proposal's two actual questions --- setup time saved by
+one tap, and whether viewers prefer matched appearance --- are human measurements that this
+harness does not touch. The evaluation tools for both are built and exercised; the sessions
+themselves remain to be run.
+
+\section{Reproduction}
+
+Every figure in this report comes from a check that runs. The node suites and the Python
+backend tests were re-run while writing it.
+
+\vspace{3pt}
+\begin{tabularx}{\textwidth}{@{}L{5.2cm} X@{}}
+\toprule
+\textbf{Suite} & \textbf{Result} \\
+\midrule
+8 node suites (\texttt{tests/test\_*.mjs}) & all pass \\
+\texttt{python -m unittest discover -s tests} & 17 tests, OK (2 skipped) \\
+20 browser checks (Playwright, Edge) & 18 pass. \texttt{browser\_camera\_lifecycle} and
+  \texttt{browser\_family\_scenes} time out --- as they also do on a clean \texttt{main}
+  checkout, which we verified rather than assumed \\
+\texttt{tests/check\_pose\_browser.py} & not run on this laptop: it wants an installed Chrome
+  rather than Edge \\
+\texttt{python tests/ablation.py} & regenerates both tables above \\
+\bottomrule
+\end{tabularx}
+
+\vspace{4pt}
+The work is eight commits on \texttt{development}, \texttt{e78c02f} through
+\texttt{4f74982}, 26 to 29 November: 33 files, 6{,}834 insertions, 36 deletions.
+\texttt{main} is untouched. Each switch defaults off, so the baseline is still what the
+application does when it opens, and any two configurations can be rendered on the same frame
+for comparison.
+
+\vspace{6pt}
+\hrule
+\vspace{4pt}
+{\footnotesize\setlength{\parskip}{1pt}
+\textbf{References.}
+Smith \& Blinn, Blue Screen Matting, SIGGRAPH 1996 ·
+Germer, Uelwer, Conrad \& Harmeling, \href{https://arxiv.org/abs/2006.14970}{Fast Multi-Level
+Foreground Estimation}, ICPR 2020 ·
+He, Sun \& Tang, Guided Image Filtering, ECCV 2010 / PAMI 2013 ·
+Finlayson \& Trezzi, Shades of Gray and Colour Constancy, CIC 2004 ·
+Newson, Delon \& Galerne, \href{https://doi.org/10.5201/ipol.2017.192}{Realistic Film Grain
+Rendering}, IPOL 2017 ·
+Zhu, Kr\"ahenb\"uhl, Shechtman \& Efros, Learning a Discriminative Model for the Perception
+of Realism in Composite Images, ICCV 2015 ·
+Reinhard et al., Color Transfer between Images, IEEE CG\&A 2001 ·
+\href{https://github.com/facebookresearch/sam2}{SAM 2} ·
+\href{https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter}{MediaPipe Image
+Segmenter} ·
+\href{https://github.com/rakutentech/PCT-Net-Image-Harmonization}{PCT-Net} ·
+\href{https://github.com/DepthAnything/Depth-Anything-V2}{Depth Anything V2} ·
+\href{https://www.loc.gov/free-to-use/}{Library of Congress, Free to Use and Reuse}.
+}
+
+\end{document}
