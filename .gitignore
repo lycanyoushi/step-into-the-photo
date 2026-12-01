@@ -3,3 +3,5 @@ __pycache__/
 *.pyc
 *.log
 /arena-with-me.jpg
+# Generated composites, metrics and figures (may contain photos of people)
+outputs/

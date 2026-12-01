@@ -18,6 +18,8 @@ from server.depth import SceneDepth
 from server.harmonize import Harmonizer
 from server.placement_targets import PlacementTargets
 from generative.api import blueprint as pose_generation
+from server import fal as generative_api
+from server import protect as protection
 
 
 ROOT = Path(__file__).resolve().parent
@@ -30,15 +32,15 @@ else:
     register_heif_opener()
 
 
-def read_image(field, is_mask=False):
+def read_image(field, is_mask=False, max_pixels=16_000_000):
     file = request.files.get(field)
     if file is None:
         raise ValueError(f"Upload the {field} file.")
     try:
         with Image.open(file.stream) as source:
             w, h = source.size
-            if min(w, h) < 8 or w * h > 16_000_000:
-                raise ValueError("Use an image at least 8 pixels on each side and at most 16 megapixels.")
+            if min(w, h) < 8 or w * h > max_pixels:
+                raise ValueError(f"Use an image at least 8 pixels on each side and at most {max_pixels // 1_000_000} megapixels.")
             oriented = ImageOps.exif_transpose(source)
             if is_mask and "A" in oriented.getbands():
                 alpha = oriented.getchannel("A")
@@ -103,7 +105,8 @@ def create_app(selection="auto", removal="auto"):
     def status():
         return jsonify(**photo.status(), depth=depth.available, placement=placement.available,
                        harmonize=harmonizer.available,
-                       heif=register_heif_opener is not None)
+                       heif=register_heif_opener is not None,
+                       protect=protection.available(), generative_api=generative_api.available())
 
     @app.post("/api/placement-targets")
     def placement_targets():
@@ -200,6 +203,57 @@ def create_app(selection="auto", removal="auto"):
             raise ValueError("The mask and photo must have identical dimensions.")
         selection = (mask >= 128).astype(np.uint8) * 255
         return png_response(photo.remove(image, selection), "X-Inpainter", photo.status()["remover"])
+
+    @app.post("/api/generate-protected")
+    def generate_protected():
+        """Ask a generative editor for the composite, then keep the original people.
+
+        Form: scene, visitor (images), optional generated (an image made elsewhere,
+        which skips the API), prompt, model (kontext | qwen), band (fraction)."""
+        # Full-resolution phone photos (24 MP and more) are the normal input here.
+        scene = read_image("scene", max_pixels=40_000_000)
+        visitor = read_image("visitor", max_pixels=40_000_000) if "visitor" in request.files else None
+        model = request.form.get("model", "kontext")
+        band = float(request.form.get("band", "0.012"))
+        if not 0 <= band <= 0.1:
+            raise ValueError("Use a band between 0 and 0.1 of the picture's diagonal.")
+        info = {"source": "upload"}
+        if "generated" in request.files:
+            generated = read_image("generated", max_pixels=40_000_000)
+        else:
+            if visitor is None:
+                raise ValueError("Upload the visitor's photo.")
+            try:
+                generated, info = generative_api.generate(scene, visitor, request.form.get("prompt", ""), model)
+            except RuntimeError as exc:
+                return jsonify(error=str(exc)), 502
+        try:
+            result = protection.protect(scene, generated, visitor, band=band)
+            # Paste the visitor's own face onto the protected composite.
+            if visitor is not None and request.form.get("visitor_face", "1") != "0":
+                protection.add_visitor_face(result, visitor)
+        except FileNotFoundError as exc:
+            return jsonify(error=str(exc)), 503
+        strip = protection.face_strip(result)
+        pasted = result.faces.get("pasted")
+
+        def encode(pixels, fmt="JPEG"):
+            buffer = io.BytesIO()
+            Image.fromarray(pixels).save(buffer, format=fmt, quality=92)
+            return f"data:image/{fmt.lower()};base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
+
+        return jsonify(
+            info={k: v for k, v in info.items() if k != "cache"},
+            metrics=result.metrics,
+            images={
+                "original": encode(result.original),
+                "generative": encode(result.generated),
+                "protected": encode(result.protected, "PNG"),
+                "protected_face": encode(pasted, "PNG") if pasted is not None else None,
+                "region": encode(protection.overlay(result)),
+                "faces": encode(strip) if strip is not None else None,
+            },
+        )
 
     @app.errorhandler(ValueError)
     def invalid(error):

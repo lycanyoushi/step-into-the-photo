@@ -187,6 +187,41 @@ function configure() {
   liveScene.refresh();
   render();
 }
+// Hand the photograph, the visitor and the placement prompt to generate.html,
+// which asks a generative editor for the composite and protects the people.
+function frameOf(source, limit = 1600) {
+  const w = source.videoWidth || source.naturalWidth || source.width,
+    h = source.videoHeight || source.naturalHeight || source.height;
+  const k = Math.min(1, limit / Math.max(w, h));
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * k);
+  c.height = Math.round(h * k);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; // a cutout with transparency is shown on white
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(source, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.92);
+}
+function sendToGenerator() {
+  if (!S.scene) return notify('Choose a photograph first.');
+  const person = S.video || S.raw || S.cut;
+  if (!person) return notify('Add a visitor first: start the camera or choose a photo of a person.');
+  const handoff = {
+    scene: frameOf(S.scene),
+    visitor: frameOf(person),
+    prompt: $('placement-prompt')?.value || ''
+  };
+  try {
+    sessionStorage.setItem('step-generate', JSON.stringify(handoff));
+  } catch {
+    return notify('These pictures are too large to hand over. Choose them on the generation page instead.');
+  }
+  window.open('./generate.html?from=studio', '_blank');
+}
+function setupGenerator() {
+  for (const el of document.querySelectorAll('[data-generate]')) el.onclick = sendToGenerator;
+}
+
 function thumbnail(img) {
   const small = copyImage(img, 96);
   return small.toDataURL('image/png');
@@ -1292,6 +1327,7 @@ async function openStudioSample() {
 
 async function start() {
   attach();
+  setupGenerator();
   const familyId = new URLSearchParams(location.search).get('family');
   if (demoMode) {
     bindDemo();

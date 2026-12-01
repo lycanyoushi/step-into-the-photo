@@ -15,9 +15,29 @@ DEPTH = "depth_anything_v2_small.onnx"
 GROUNDING = "grounding_dino_tiny_q8.onnx"
 GROUNDING_TOKENIZER = "grounding_dino_tokenizer.json"
 HARMONIZER = "pctnet_vit.pth"
+# Protecting the original people in a generative composite (server/protect.py).
+PEOPLE = "detr_resnet50_panoptic.onnx"
+FACE_DETECT = "scrfd_det_10g.onnx"
+FACE_ID = "arcface_w600k_r50.onnx"
+INSIGHTFACE_URL = ("https://huggingface.co/public-data/insightface/resolve/"
+                   "33c1063c49c785b7652d3fd529f86fa4f149392b/models/buffalo_l/")
 GROUNDING_URL = ("https://huggingface.co/onnx-community/grounding-dino-tiny-ONNX/resolve/"
                  "ff690b0a8050566c290287545bd059350f3e9096/")
 MODELS = {
+    PEOPLE: (
+        "https://huggingface.co/Xenova/detr-resnet-50-panoptic/resolve/"
+        "ea24b2d4e0bfae31f0a1299ba3fb892a2df064de/onnx/model.onnx",
+        "f41a80cd659d1ae2e4981f2423955d983d28657d747e965ddc980b7768042de1",
+    ),
+    # InsightFace buffalo_l: licensed for non-commercial research use only.
+    FACE_DETECT: (
+        INSIGHTFACE_URL + "det_10g.onnx",
+        "5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91",
+    ),
+    FACE_ID: (
+        INSIGHTFACE_URL + "w600k_r50.onnx",
+        "4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43",
+    ),
     HARMONIZER: (
         "https://huggingface.co/BCMIZB/Libcom_pretrained_models/resolve/"
         "2aad2ae5bcd17054dfa6f40d6f58f3d3411f2e9c/PCTNet.pth",
@@ -85,7 +105,7 @@ def install(name):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", choices=["sam2", "lama", "depth", "placement", "harmonize", "both", "all"], default="all")
+    parser.add_argument("--model", choices=["sam2", "lama", "depth", "placement", "harmonize", "protect", "both", "all"], default="all")
     choice = parser.parse_args().model
     if choice in {"sam2", "both", "all"}:
         install(SAM)
@@ -95,6 +115,10 @@ if __name__ == "__main__":
         install(DEPTH)
     if choice in {"harmonize", "all"}:
         install(HARMONIZER)
+    if choice in {"protect", "all"}:
+        install(PEOPLE)
+        install(FACE_DETECT)
+        install(FACE_ID)
     if choice in {"placement", "all"}:
         install(GROUNDING)
         install(GROUNDING_TOKENIZER)

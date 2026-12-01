@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Step Into the Photo · Generate and protect</title>
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./studio.css" />
+    <style>
+      main.generate {
+        max-width: 1280px;
+        margin: 0 auto;
+        padding: 24px 28px 60px;
+      }
+      .generate h1 {
+        font: 400 2rem/1.15 var(--serif);
+        margin: 0 0 6px;
+      }
+      .generate .lede {
+        color: var(--muted);
+        max-width: 70ch;
+        margin: 0 0 22px;
+      }
+      .inputs {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1.4fr;
+        gap: 18px;
+        align-items: start;
+      }
+      .card {
+        background: var(--paper);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 14px;
+      }
+      .card h2 {
+        font-size: 0.95rem;
+        margin: 0 0 8px;
+      }
+      .thumb {
+        width: 100%;
+        aspect-ratio: 4 / 3;
+        object-fit: contain;
+        background: #ecece4;
+        border-radius: 6px;
+        display: block;
+        margin-bottom: 8px;
+      }
+      .card label {
+        display: block;
+        font-size: 0.85rem;
+        color: var(--muted);
+        margin: 10px 0 4px;
+      }
+      .card input[type='text'],
+      .card select {
+        width: 100%;
+        padding: 7px 9px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: #fff;
+      }
+      .row {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+      }
+      .go {
+        margin-top: 14px;
+        width: 100%;
+        padding: 10px;
+        border-radius: 8px;
+        border: 1px solid #b9cf74;
+        background: var(--accent);
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .go:disabled {
+        opacity: 0.55;
+        cursor: progress;
+      }
+      #status {
+        min-height: 1.4em;
+        margin: 14px 0 0;
+        color: var(--muted);
+      }
+      #status.error {
+        color: #a3261b;
+      }
+      .headline {
+        font: 400 1.35rem/1.3 var(--serif);
+        margin: 28px 0 14px;
+        max-width: 60ch;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+      }
+      figure {
+        margin: 0;
+      }
+      figure img {
+        width: 100%;
+        display: block;
+        border-radius: 6px;
+        background: #ecece4;
+      }
+      figcaption {
+        font-size: 0.85rem;
+        color: var(--muted);
+        margin-top: 5px;
+      }
+      figcaption b {
+        color: var(--ink);
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        margin-top: 8px;
+        font-variant-numeric: tabular-nums;
+        background: var(--paper);
+      }
+      th,
+      td {
+        border-bottom: 1px solid var(--line);
+        padding: 7px 10px;
+        text-align: right;
+        font-size: 0.9rem;
+      }
+      th:first-child,
+      td:first-child {
+        text-align: left;
+      }
+      th {
+        font-weight: 600;
+        color: var(--muted);
+      }
+      .faces img {
+        max-width: 480px;
+      }
+      .note {
+        color: var(--muted);
+        font-size: 0.85rem;
+        max-width: 80ch;
+      }
+      @media (max-width: 900px) {
+        .inputs,
+        .grid {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="mast">
+      <a class="brand" href="./"><span class="brand-icon" data-icon="film"></span>Step Into the Photo</a>
+      <nav>
+        <a class="notes-link" href="./">Composition studio</a>
+        <a class="notes-link" href="./?live=1">Live camera demo</a>
+      </nav>
+    </header>
+    <main class="generate">
+      <h1>Generate, then protect the people</h1>
+      <p class="lede">
+        A generative editor receives the photograph, the visitor and your placement. It usually draws the visitor well
+        but redraws everyone else too. Only the visitor and a thin band around them are taken from its picture. Every
+        original person the visitor does not cover keeps their original pixels, and the table shows how far each person
+        drifted without that protection.
+      </p>
+
+      <section class="inputs">
+        <div class="card">
+          <h2>Photograph</h2>
+          <img class="thumb" id="scene-preview" alt="" />
+          <input type="file" id="scene-file" accept="image/*" />
+        </div>
+        <div class="card">
+          <h2>Visitor</h2>
+          <img class="thumb" id="visitor-preview" alt="" />
+          <input type="file" id="visitor-file" accept="image/*" />
+        </div>
+        <div class="card">
+          <h2>Generation</h2>
+          <label for="prompt">Place the visitor</label>
+          <input type="text" id="prompt" placeholder="behind the woman, beside the child, on the right…" />
+          <label for="model">Model</label>
+          <select id="model">
+            <option value="kontext">FLUX.1 Kontext [max] multi (fal.ai)</option>
+            <option value="qwen">Qwen-Image-Edit-2509 (fal.ai)</option>
+          </select>
+          <label for="band">Band around the visitor: <output id="band-out">1.2%</output> of the diagonal</label>
+          <input type="range" id="band" min="0" max="4" step="0.2" value="1.2" />
+          <label class="row"><input type="checkbox" id="visitor-face" checked /> Use the visitor’s own face from their photo</label>
+          <label for="generated-file">Or use a picture you already generated</label>
+          <input type="file" id="generated-file" accept="image/*" />
+          <button class="go" id="go">Generate and protect</button>
+          <p class="note" id="api-note"></p>
+        </div>
+      </section>
+      <p id="status" role="status" aria-live="polite"></p>
+
+      <section id="results" hidden>
+        <p class="headline" id="headline"></p>
+        <div class="grid">
+          <figure><img id="img-generative" alt="" /><figcaption><b>Generative model</b>, aligned to the photograph</figcaption></figure>
+          <figure><img id="img-protected" alt="" /><figcaption id="cap-protected"><b>Protected</b>: the original people's pixels restored</figcaption></figure>
+          <figure><img id="img-original" alt="" /><figcaption><b>Original photograph</b></figcaption></figure>
+          <figure><img id="img-region" alt="" /><figcaption><b>Taken from the model</b> (orange); original people outlined</figcaption></figure>
+        </div>
+        <h2>Each original person</h2>
+        <table id="people"></table>
+        <p class="note">
+          ArcFace is the cosine similarity between a person's face in the original and in the result: 1.0 is the same
+          pixels, and below about 0.4 the face recognizer would call them a different person. MAD is the mean absolute
+          difference over the person's visible pixels, in levels of 255. A face the generative model moved too far to be
+          found again counts as lost.
+        </p>
+        <figure class="faces" id="faces-figure"><img id="img-faces" alt="" /><figcaption>Each original person: original, generative, protected. Last row, the visitor: their photo, the model’s version, their own face pasted in.</figcaption></figure>
+        <p class="note" id="details"></p>
+        <p class="row">
+          <a id="dl-protected" download="protected.png">Download protected picture</a>
+          <a id="dl-protected-face" download="protected_face.png" hidden>Download with the visitor’s own face</a>
+          <a id="dl-generative" download="generative.jpg">Download generative picture</a>
+          <a id="dl-metrics" download="metrics.json">Download measurements</a>
+        </p>
+      </section>
+    </main>
+    <script type="module" src="./generate.js"></script>
+  </body>
+</html>
