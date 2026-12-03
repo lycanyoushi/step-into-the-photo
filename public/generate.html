@@ -175,7 +175,7 @@ footer .spacer{flex:1}
 
 <header class="topbar">
   <div class="brand"><div class="mark">P</div>
-    <div>Protected Edits<small>AI changes the photo. The people stay provably real.</small></div></div>
+    <div>Protected Edits<small>generative editing with identity measurements</small></div></div>
   <span class="chip" id="engine-chip" hidden>engine <b id="engine-name">–</b></span>
   <nav class="tabs" role="tablist">
     <button role="tab" id="tab-edit" aria-selected="true">Edit</button>
@@ -240,9 +240,10 @@ footer .spacer{flex:1}
     <div class="stage">
       <div class="card empty" id="empty">
         <div class="art"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="9" cy="10.2" r="1.7"/><path d="m5.2 19 5.3-5.8 3 3.2 2.4-2.5 2.9 3.1"/><path d="M16.5 3.5v3M15 5h3" stroke="var(--band)"/></svg></div>
-        <h2>Edit the photo. Keep the people.</h2>
-        <p>Pick a photograph and tell the model what to change. The AI draws the edit, then every
-        person who was really there is restored — with a face-identity receipt to prove it.</p>
+        <h2>Start an edit</h2>
+        <p>Pick a photograph and tell the model what to change. The model draws the edit; the
+        pipeline then restores every person who was in the original and reports a face-identity
+        score for each of them.</p>
       </div>
 
       <div id="results" hidden>
@@ -284,11 +285,11 @@ footer .spacer{flex:1}
 <section id="panel-how" hidden>
   <div class="how">
     <div class="card intro">
-      <h2>Every edit, with receipts</h2>
-      <p>Generative editors redraw the whole picture — ask for one new person and everyone else’s
-      face quietly drifts. This app lets the model do what it’s good at, then takes back
-      everything it had no business changing, and measures the result so you don’t have to
-      trust anyone’s word for it.</p>
+      <h2>How it works</h2>
+      <p>Generative editors redraw the whole picture: ask for one new person and everyone else’s
+      face drifts too. This page sends the edit to a model, keeps only the part of its output
+      the edit actually asked for, restores the rest from the original photograph, and measures
+      the result per person.</p>
     </div>
     <div class="legend card">
       <span><span class="swatch" style="background:var(--accent)"></span>restored, provably original</span>
@@ -448,8 +449,8 @@ footer .spacer{flex:1}
           <g transform="rotate(-14 352 64)">
             <circle cx="352" cy="64" r="40" fill="none" stroke="var(--accent)" stroke-width="3"/>
             <circle cx="352" cy="64" r="32" fill="none" stroke="var(--accent)" stroke-width="1.5"/>
-            <text class="lbl" x="352" y="60" text-anchor="middle" style="fill:var(--accent)">PEOPLE</text>
-            <text class="lbl" x="352" y="74" text-anchor="middle" style="fill:var(--accent)">VERIFIED</text>
+            <text class="lbl" x="352" y="60" text-anchor="middle" style="fill:var(--accent)">1.00 =</text>
+            <text class="lbl" x="352" y="74" text-anchor="middle" style="fill:var(--accent)">same person</text>
           </g>
         </svg></figure></div></div>
     </div>

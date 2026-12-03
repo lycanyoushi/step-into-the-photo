@@ -142,7 +142,7 @@ function render(body) {
   if (body.scene_mode) {
     const sims = m.arcface_restored || [];
     const worst = sims.length ? Math.min(...sims) : null;
-    $('badge').textContent = sims.length ? `${sims.length} PEOPLE VERIFIED` : 'PEOPLE RESTORED';
+    $('badge').textContent = sims.length ? `${sims.length} faces measured` : 'people restored';
     $('headline').textContent =
       `The whole scene took the edit; ${m.people} people were written back` +
       (m.graded ? ', graded into the new look' : ', bit-exact') +
@@ -160,7 +160,7 @@ function render(body) {
     $('faces-figure').hidden = true;
   } else {
     const s = m.summary || {};
-    $('badge').textContent = s.faces ? `${s.faces} PEOPLE VERIFIED` : 'PEOPLE RESTORED';
+    $('badge').textContent = s.faces ? `${s.faces} faces measured` : 'people restored';
     let line;
     if (!m.volunteer_found) {
       line = 'No new person was found in the generated picture, so nothing was taken from it.';
