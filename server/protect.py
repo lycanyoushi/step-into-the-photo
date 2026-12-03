@@ -202,7 +202,8 @@ def align(generated, original):
                     return warped, {"method": "homography", "inliers": n, "matches": len(good),
                                     "residual_px": round(float(np.median(err)), 2),
                                     "shift_px": [round(float(H[0, 2]), 1), round(float(H[1, 2]), 1)],
-                                    "scale": round(float(np.sqrt(abs(np.linalg.det(H[:2, :2])))), 4)}
+                                    "scale": round(float(np.sqrt(abs(np.linalg.det(H[:2, :2])))), 4),
+                                    "H": H.tolist(), "warped_from": [int(g.shape[0]), int(g.shape[1])]}
     except cv2.error:
         pass
     return cv2.resize(generated, (w, h), interpolation=cv2.INTER_AREA), info
@@ -316,12 +317,28 @@ def protect(original, generated, visitor=None, band=0.012, tone=True):
 
     diag = float(np.hypot(h, w))
     r = max(2, int(round(band * diag)))
+    if volunteer.any():
+        # The segmenter's mask of the visitor arrives with small notches and
+        # holes — a sliver of trouser missing where an original person's shoe
+        # stood, a thin gap between fingers. Each such defect lands in
+        # `protected_people` below and punches the original straight through
+        # the visitor's body, which reads as a translucent limb. Close the
+        # small notches and fill every enclosed hole: a person has none.
+        v8 = volunteer.astype(np.uint8)
+        v8 = cv2.morphologyEx(v8, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
+        ff = v8.copy()
+        cv2.floodFill(ff, np.zeros((h + 2, w + 2), np.uint8), (0, 0), 1)
+        v8[ff == 0] = 1
+        volunteer = v8 > 0
     allowed = cv2.dilate(volunteer.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))) > 0
     protected_people = O & ~volunteer  # original people the visitor does not cover
     allowed &= ~protected_people
     alpha = cv2.GaussianBlur(allowed.astype(np.float32), (0, 0), max(1.0, r / 3))
     alpha[protected_people] = 0
-    alpha[volunteer] = np.maximum(alpha[volunteer], 0.0)  # keep the blur at the outline
+    # The visitor's interior is opaque by definition; the feather belongs to the
+    # band and the outline, never inside the body.
+    core = cv2.erode(volunteer.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    alpha[core & ~protected_people] = 1.0
     alpha = np.clip(alpha, 0, 1)
 
     background = ~cv2.dilate((O | volunteer).astype(np.uint8), np.ones((15, 15), np.uint8)).astype(bool)
@@ -344,8 +361,73 @@ def protect(original, generated, visitor=None, band=0.012, tone=True):
     return Result(original, gen, out, alpha, volunteer, [m for m, _ in orig_people], metrics)
 
 
+# --------------------------------------------------------------------------- scene edits
+def grade_to(original, reference, mask, bins=256):
+    """Per-channel quantile map of `original` toward `reference`, inside `mask`.
+
+    A histogram transfer rather than an affine fit, because an edit like golden
+    hour bends the curve differently in shadows and highlights."""
+    out = original.copy()
+    sel = mask > 0
+    if sel.sum() < 500:
+        return out
+    qs = np.linspace(0, 1, bins)
+    for c in range(3):
+        sq = np.quantile(original[..., c][sel].astype(np.float32), qs)
+        rq = np.quantile(reference[..., c][sel].astype(np.float32), qs)
+        out[..., c][sel] = np.clip(
+            np.interp(original[..., c][sel].astype(np.float32), sq, rq), 0, 255).astype(np.uint8)
+    return out
+
+
+def protect_scene(original, generated, grade=True, feather=3.0):
+    """Keep a whole-scene edit (a relight, a background swap), but restore every
+    original person.
+
+    The inverse of `protect`: there the model may touch only the visitor and a
+    band; here it may touch everything EXCEPT the people. The generated picture
+    is aligned onto the original, pixels outside the model's field after
+    alignment fall back to the original (no replicated-border smear), and each
+    original person is written back over the edit.
+
+    With `grade`, the restored people take the edit's colour grade — a
+    per-channel quantile map fitted from the people's original pixels to the
+    model's rendering of those same people — so they stand in the new light
+    while keeping their own geometry, texture and (measured) identity.
+
+    Returns (image, metrics); metrics carry ArcFace original-vs-restored per
+    face, which grading should leave near 1."""
+    h, w = original.shape[:2]
+    gen, alignment = align(generated, original)
+    base = gen
+    if "H" in alignment:
+        gh, gw = alignment["warped_from"]
+        valid = cv2.warpPerspective(np.full((gh, gw), 255, np.uint8),
+                                    np.float64(alignment["H"]), (w, h)) > 127
+        base = np.where(valid[..., None], gen, original)
+    people = people_masks(original)
+    union = np.zeros((h, w), np.uint8)
+    for m, _ in people:
+        union |= m.astype(np.uint8) * 255
+    union = cv2.dilate(union, np.ones((9, 9), np.uint8))
+    restored = grade_to(original, base, union) if grade else original
+    soft = cv2.GaussianBlur(union.astype(np.float32) / 255, (0, 0), feather)[..., None]
+    out = (restored * soft + base * (1 - soft)).astype(np.uint8)
+    faces = []
+    for f in detect_faces(original):
+        cx, cy = np.clip(f.centre.astype(int), [0, 0], [w - 1, h - 1])
+        if union[cy, cx]:
+            a, b = embed(original, f.kps), embed(out, f.kps)
+            if a is not None and b is not None:
+                faces.append(round(float(a @ b), 3))
+    metrics = {"size": [w, h], "alignment": {k: v for k, v in alignment.items() if k != "H"},
+               "people": len(people), "restored_fraction": round(float((union > 0).mean()), 4),
+               "graded": bool(grade), "arcface_restored": faces}
+    return out, metrics, union
+
+
 # --------------------------------------------------------------------------- visitor face
-def face_region(kps, shape, feather=0.12):
+def face_region(kps, shape, feather=0.12, axes_scale=(0.95, 1.15)):
     """A soft inner-face mask (brows to chin, cheek to cheek) from 5 landmarks."""
     kps = np.asarray(kps, np.float32)
     eyes = kps[:2]
@@ -353,20 +435,92 @@ def face_region(kps, shape, feather=0.12):
     angle = float(np.degrees(np.arctan2(eyes[1][1] - eyes[0][1], eyes[1][0] - eyes[0][0])))
     up = np.array([np.sin(np.radians(angle)), -np.cos(np.radians(angle))])  # towards the forehead
     centre = kps[2] - 0.15 * ed * up                                         # just below the nose
-    axes = (int(round(0.95 * ed)), int(round(1.15 * ed)))
+    axes = (int(round(axes_scale[0] * ed)), int(round(axes_scale[1] * ed)))
     mask = np.zeros(shape[:2], np.uint8)
     cv2.ellipse(mask, (int(round(centre[0])), int(round(centre[1]))), axes, angle, 0, 360, 255, -1)
     k = max(1, int(feather * ed)) | 1
     return cv2.erode(mask, np.ones((k, k), np.uint8)), centre, ed
 
 
-def paste_visitor_face(composite, visitor, volunteer):
+def _skin_trim(mask, warped, centre, ed, angle=0.0, tol=30.0, kps=None):
+    """Keep only the oval pixels whose colour in the warped visitor photo is the
+    visitor's own skin.
+
+    The oval is placed by landmarks, so it does not know what it contains: a curl
+    of hair across the forehead, the photo's backdrop showing between strands, or
+    a sticker on the cheek all land inside it and would be cloned into the face.
+    Skin is sampled where it is certain — a small core around the nose — and a
+    pixel stays only while its colour sits within `tol` of that median in Lab.
+    Eyes, brows and mouth differ from skin too, but they are the features the
+    paste exists to carry, so enclosed non-skin regions are refilled — only where
+    they belong: at the five landmarks (plus the brow line above the eyes). An
+    enclosed region anywhere else on the face — a sticker on the cheek — is not a
+    feature and stays removed."""
+    core = np.zeros_like(mask)
+    cv2.ellipse(core, (int(round(centre[0])), int(round(centre[1]))),
+                (int(round(0.45 * ed)), int(round(0.55 * ed))), angle, 0, 360, 255, -1)
+    lab = cv2.cvtColor(warped, cv2.COLOR_RGB2LAB).astype(np.float32)
+    sample = lab[core > 0]
+    if len(sample) < 25:
+        return mask
+    median = np.median(sample, axis=0)
+    dist = np.linalg.norm(lab - median, axis=2)
+    skin = ((dist < tol) & (mask > 0)).astype(np.uint8) * 255
+    # A small close only: a wide one seals the thin arms of whatever was trimmed
+    # (a sticker's points) back into the mask. Real feature gaps are refilled
+    # selectively below instead.
+    skin = cv2.morphologyEx(skin, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    skin[cv2.dilate((dist > tol + 18).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0] = 0
+    skin |= core
+    # Enclosed non-skin regions: flood the complement from the frame border; what
+    # the flood cannot reach is surrounded by skin.
+    inv = cv2.bitwise_not(skin)
+    ff = inv.copy()
+    h, w = skin.shape
+    cv2.floodFill(ff, np.zeros((h + 2, w + 2), np.uint8), (0, 0), 0)
+    holes = ff
+    if kps is not None:
+        # Keep a hole only where a facial feature belongs...
+        feat = np.zeros_like(mask)
+        kps = np.asarray(kps, np.float32)
+        up = np.array([np.sin(np.radians(angle)), -np.cos(np.radians(angle))], np.float32)
+        spots = [(kps[0], 0.30), (kps[1], 0.30),                     # eyes
+                 (kps[0] + 0.28 * ed * up, 0.26), (kps[1] + 0.28 * ed * up, 0.26),  # brows
+                 (kps[3], 0.24), (kps[4], 0.24),                     # mouth corners
+                 ((kps[3] + kps[4]) / 2, 0.24)]                      # lips
+        for p, r in spots:
+            cv2.circle(feat, (int(round(p[0])), int(round(p[1]))), int(r * ed), 255, -1)
+        holes = cv2.bitwise_and(holes, feat)
+        # ...and only if it is COLOURED like one. Eyes, brows and lips are darker
+        # or redder than the skin around them; nothing on a face is strongly
+        # bluer or greener, so such a hole is an artefact (a sticker, a glint of
+        # backdrop) that merely happens to sit near a landmark.
+        n, labels = cv2.connectedComponents((holes > 0).astype(np.uint8), 8)
+        for i in range(1, n):
+            sel = labels == i
+            dm = np.median(lab[sel], axis=0) - median
+            if dm[2] < -25 or dm[1] < -25:
+                holes[sel] = 0
+    trimmed = cv2.bitwise_and(skin | holes, mask)
+    # A trim that removed most of the oval means the sampling failed; keep the oval.
+    return trimmed if trimmed.sum() > 0.35 * mask.sum() else mask
+
+
+def paste_visitor_face(composite, visitor, volunteer, legacy=False):
     """Replace the generated visitor's inner face with the visitor's own face pixels.
 
     The visitor photo is warped by the similarity that maps its 5 face landmarks onto
     the generated face's, then Poisson-blended (seamless clone), so the colour and
     brightness follow the composite at the face's border while the features, skin
-    detail and glasses are the visitor's own. Returns (image, info) or (None, reason)."""
+    detail and glasses are the visitor's own. Returns (image, info) or (None, reason).
+
+    Three guards keep the clone from reading as translucent. The oval stops at the
+    inner face rather than reaching into the hairline; pixels inside it that are not
+    the visitor's skin (hair across the forehead, the photo's backdrop between
+    strands, a sticker) are trimmed away before cloning; and the clone may move
+    brightness freely but chroma only a little, so a colourful border — foliage,
+    say — relights the face without tinting it. `legacy=True` runs the original
+    behaviour, kept for comparison."""
     h, w = composite.shape[:2]
     vf = sorted(detect_faces(visitor), key=lambda f: -f.height)
     if not vf:
@@ -386,7 +540,12 @@ def paste_visitor_face(composite, visitor, volunteer):
     # theirs by construction. It is not intersected with the person mask, which is
     # coarse (quarter resolution) and often misses part of a face under a hat; a
     # ragged mask makes the Poisson clone keep the generated face.
-    mask, centre, ed = face_region(dst.kps, composite.shape)
+    mask, centre, ed = face_region(dst.kps, composite.shape,
+                                   axes_scale=(0.95, 1.15) if legacy else (0.82, 0.98))
+    eyes = dst.kps[:2]
+    angle = float(np.degrees(np.arctan2(eyes[1][1] - eyes[0][1], eyes[1][0] - eyes[0][0])))
+    if not legacy:
+        mask = _skin_trim(mask, warped, centre, ed, angle, kps=dst.kps)
     ys, xs = np.nonzero(mask)
     if len(ys) < 50:
         return None, "the face region is too small"
@@ -394,8 +553,24 @@ def paste_visitor_face(composite, visitor, volunteer):
     cx, cy = (xs.min() + xs.max() + 1) // 2, (ys.min() + ys.max() + 1) // 2
     # OpenCV's seamlessClone overwrites the mask it is given, so give it a copy.
     out = cv2.seamlessClone(warped, composite, mask.copy(), (int(cx), int(cy)), cv2.NORMAL_CLONE)
+    if not legacy:
+        # The clone's solution is warped + a smooth offset field. Brightness in that
+        # field is the relighting the paste exists for; chroma is the border's colour
+        # cast diffusing inward — a green wash from foliage — so the luma offset is
+        # kept whole and the chroma offset is bounded.
+        occ = cv2.cvtColor(out.astype(np.float32) / 255, cv2.COLOR_RGB2YCrCb)
+        wcc = cv2.cvtColor(warped.astype(np.float32) / 255, cv2.COLOR_RGB2YCrCb)
+        delta = occ - wcc
+        chroma = np.abs(delta[:, :, 1:]).max(axis=2)
+        delta[:, :, 1:] = np.clip(delta[:, :, 1:], -12 / 255, 12 / 255)
+        bounded = cv2.cvtColor(np.clip(wcc + delta, 0, 1), cv2.COLOR_YCrCb2RGB)
+        bounded = np.clip(bounded * 255 + 0.5, 0, 255).astype(np.uint8)
+        # Rewrite only the pixels the clamp actually changed.
+        bitten = (mask > 0) & (chroma > 12 / 255)
+        out[bitten] = bounded[bitten]
     # Keep everything outside a soft face mask exactly as it was.
-    soft = cv2.GaussianBlur(mask.astype(np.float32) / 255, (0, 0), max(1.0, 0.06 * ed))[..., None]
+    soft = cv2.GaussianBlur(mask.astype(np.float32) / 255, (0, 0),
+                            max(1.0, (0.06 if legacy else 0.05) * ed))[..., None]
     out = (out * soft + composite * (1 - soft)).astype(np.uint8)
     return out, {"visitor_face_px": round(src.height), "composite_face_px": round(dst.height),
                  "scale": round(scale, 3), "upscaled": scale > 1.05}
@@ -579,6 +754,11 @@ def main():
     ap.add_argument("--band", type=float, default=0.012, help="band around the visitor, fraction of the diagonal")
     ap.add_argument("--no-tone", action="store_true", help="do not colour-match the model's picture")
     ap.add_argument("--no-visitor-face", action="store_true", help="do not paste the visitor's own face")
+    ap.add_argument("--scene-mode", action="store_true",
+                    help="the edit is of the SCENE (a relight, a background swap): keep it "
+                         "everywhere, restore every original person")
+    ap.add_argument("--no-grade", action="store_true",
+                    help="scene mode: restore the people bit-exact instead of taking the edit's colour grade")
     ap.add_argument("--out", default="outputs/protect")
     a = ap.parse_args()
     scene = read_rgb(a.scene)
@@ -591,6 +771,17 @@ def main():
             ap.error("--visitor is needed to generate")
         generated, info = generate(scene, visitor, a.prompt, a.model)
         print(f"generated with {info['endpoint']} ({info.get('seconds', '?')} s{', cached' if info.get('cached') else ''})")
+    if a.scene_mode:
+        out_dir = Path(a.out)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out_img, metrics, _ = protect_scene(scene, generated, grade=not a.no_grade)
+        cv2.imwrite(str(out_dir / "protected.png"), cv2.cvtColor(out_img, cv2.COLOR_RGB2BGR))
+        (out_dir / "metrics.json").write_text(json.dumps(metrics, indent=1))
+        print(f"scene edit kept, {metrics['people']} people restored "
+              f"({'graded to the edit' if metrics['graded'] else 'bit-exact'}); "
+              f"ArcFace original vs restored: {metrics['arcface_restored']}")
+        print(f"-> {out_dir}")
+        return
     result = protect(scene, generated, visitor, band=a.band, tone=not a.no_tone)
     if visitor is not None and not a.no_visitor_face:
         add_visitor_face(result, visitor)
