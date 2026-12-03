@@ -506,6 +506,40 @@ def _skin_trim(mask, warped, centre, ed, angle=0.0, tol=30.0, kps=None):
     return trimmed if trimmed.sum() > 0.35 * mask.sum() else mask
 
 
+def pose_gap(src_kps, dst_kps, M):
+    """How differently two faces are posed, from their 5 landmarks.
+
+    A similarity transform can turn and scale a face in the picture plane, but
+    it cannot turn a head: if the model drew the visitor looking another way,
+    no similarity maps one set of landmarks onto the other. That shows up as
+    fit residual, and as a change in where the nose sits relative to the eye
+    line — `yaw` (nose off the eye midpoint, along the eye line, in units of
+    eye distance) and `pitch` (nose drop below the eye line). All three are
+    scale- and rotation-invariant."""
+    src = np.asarray(src_kps, np.float32)
+    dst = np.asarray(dst_kps, np.float32)
+
+    def nose_frame(k):
+        ed = float(np.linalg.norm(k[1] - k[0]))
+        ex = (k[1] - k[0]) / ed
+        mid = (k[0] + k[1]) / 2
+        return (float(np.dot(k[2] - mid, ex) / ed),
+                float(np.dot(k[2] - mid, np.array([-ex[1], ex[0]])) / ed))
+
+    proj = (M[:, :2] @ src.T).T + M[:, 2]
+    ed = float(np.linalg.norm(dst[1] - dst[0]))
+    ys, ps = nose_frame(src)
+    yd, pd = nose_frame(dst)
+    return {"residual": round(float(np.linalg.norm(proj - dst, axis=1).mean() / ed), 3),
+            "yaw_delta": round(abs(ys - yd), 3), "pitch_delta": round(abs(ps - pd), 3)}
+
+
+# Measured on real pairs: a paste that worked read residual 0.045, yaw gap 0.015;
+# frontal faces across the scene library sit within |yaw| 0.05 of each other,
+# while visibly turned heads differ by 0.21-0.33.
+POSE_GATES = {"residual": 0.085, "yaw_delta": 0.13, "pitch_delta": 0.18}
+
+
 def paste_visitor_face(composite, visitor, volunteer, legacy=False):
     """Replace the generated visitor's inner face with the visitor's own face pixels.
 
@@ -534,6 +568,17 @@ def paste_visitor_face(composite, visitor, volunteer, legacy=False):
     M, _ = cv2.estimateAffinePartial2D(src.kps.astype(np.float32), dst.kps.astype(np.float32), method=cv2.LMEDS)
     if M is None:
         return None, "the face landmarks could not be matched"
+    # A head the model drew turned cannot take a frontal photo's face: the paste
+    # would land half on imagined geometry. Decline rather than produce that.
+    gap = pose_gap(src.kps, dst.kps, M)
+    if not legacy:
+        for key, limit in POSE_GATES.items():
+            if gap[key] > limit:
+                what = {"residual": "a different pose (landmark fit residual",
+                        "yaw_delta": "the head turned (yaw differs by",
+                        "pitch_delta": "the head tilted (pitch differs by"}[key]
+                return None, (f"the model drew {what} {gap[key]}, limit {limit}); "
+                              "kept the model's face instead")
     scale = float(np.sqrt(abs(np.linalg.det(M[:, :2]))))
     warped = cv2.warpAffine(visitor, M, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
     # The oval comes from the landmarks of the face on the inserted person, so it is
@@ -573,7 +618,7 @@ def paste_visitor_face(composite, visitor, volunteer, legacy=False):
                             max(1.0, (0.06 if legacy else 0.05) * ed))[..., None]
     out = (out * soft + composite * (1 - soft)).astype(np.uint8)
     return out, {"visitor_face_px": round(src.height), "composite_face_px": round(dst.height),
-                 "scale": round(scale, 3), "upscaled": scale > 1.05}
+                 "scale": round(scale, 3), "upscaled": scale > 1.05, "pose_gap": gap}
 
 
 # --------------------------------------------------------------------------- measure

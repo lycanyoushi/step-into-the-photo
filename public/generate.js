@@ -183,6 +183,8 @@ function render(body) {
       const vf = m.visitor_face;
       if (vf?.pasted && vf.arcface_after !== null)
         line += ` The visitor, with their own face pasted back: ${fmt(vf.arcface_after)} resemblance to their photo.`;
+      else if (vf && vf.pasted === false && vf.reason)
+        line += ` Real face not pasted — ${vf.reason}.`;
       else if (m.visitor?.arcface_protected != null)
         line += ` The visitor resembles their photo at ${fmt(m.visitor.arcface_protected)}.`;
     } else {

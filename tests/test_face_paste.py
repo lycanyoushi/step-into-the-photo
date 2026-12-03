@@ -22,7 +22,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from server.protect import detect_faces, paste_visitor_face
+from server.protect import detect_faces, paste_visitor_face, pose_gap, POSE_GATES
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "outputs"
@@ -179,6 +179,36 @@ check("the guarded paste leaves no visible colour shift on the skin", tint_a < 4
       f"legacy {tint_b:.1f}, guarded {tint_a:.1f}")
 check("the face is still replaced",
       mad(after, core) > 1.0, f"core MAD {mad(after, core):.1f}")
+
+# The pose gate: a same-pose pair passes; a turned or garbled face is declined.
+print("pose gate")
+
+
+def _M_for(a, b):
+    M, _ = cv2.estimateAffinePartial2D(a, b, method=cv2.LMEDS)
+    return M
+
+
+_k = np.array([[100, 100], [180, 100], [140, 140], [112, 172], [168, 172]], np.float32)
+# same pose, rotated 10 degrees and scaled 1.3, a pixel of jitter
+_th = np.radians(10)
+_R = 1.3 * np.array([[np.cos(_th), -np.sin(_th)], [np.sin(_th), np.cos(_th)]], np.float32)
+_same = (_k - _k.mean(0)) @ _R.T + _k.mean(0) \
+    + np.float32([[1, -1], [-1, 1], [0, 1], [1, 0], [-1, -1]])
+_g = pose_gap(_k, _same, _M_for(_k, _same))
+check("a same-pose pair passes every gate",
+      all(_g[key] <= POSE_GATES[key] for key in POSE_GATES), str(_g))
+# the head turned: the nose moves a quarter eye-distance along the eye line
+_turned = _k.copy()
+_turned[2, 0] += 0.25 * 80
+_g = pose_gap(_k, _turned, _M_for(_k, _turned))
+check("a turned head trips the yaw gate", _g["yaw_delta"] > POSE_GATES["yaw_delta"], str(_g))
+# garbled landmarks: one eye detected half an eye-distance away
+_garbled = _k.copy()
+_garbled[0] += np.float32([0.5 * 80, 0.3 * 80])
+_g = pose_gap(_k, _garbled, _M_for(_k, _garbled))
+check("garbled landmarks trip the residual gate",
+      _g["residual"] > POSE_GATES["residual"], str(_g))
 
 # The review figure: the inputs and both pastes, cropped around the face.
 x0, y0 = int(centre[0] - 1.9 * ed), int(centre[1] - 2.1 * ed)
