@@ -244,6 +244,7 @@ def create_app(selection="auto", removal="auto"):
             Image.fromarray(pixels).save(buffer, format=fmt, quality=92)
             return f"data:image/{fmt.lower()};base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
 
+        final = pasted if pasted is not None else result.protected
         return jsonify(
             info={k: v for k, v in info.items() if k != "cache"},
             metrics=result.metrics,
@@ -254,8 +255,37 @@ def create_app(selection="auto", removal="auto"):
                 "protected_face": encode(pasted, "PNG") if pasted is not None else None,
                 "region": encode(protection.overlay(result)),
                 "faces": encode(strip) if strip is not None else None,
+                "people_faces": face_triptychs(result.original, result.generated,
+                                               final, result.originals, encode),
             },
         )
+
+    def face_triptychs(original, aligned, protected_img, masks, encode):
+        """Per person (same pairing as the metrics: the biggest face whose centre
+        is on their mask): matching crops of the original, the model's aligned
+        picture and the protected result, plus identity scores for the last two."""
+        h, w = original.shape[:2]
+        faces = protection.detect_faces(original)
+        out = []
+        for i, m in enumerate(masks):
+            on = [f for f in faces
+                  if m[min(h - 1, int(f.centre[1])), min(w - 1, int(f.centre[0]))]]
+            if not on:
+                continue
+            f = max(on, key=lambda f: f.height)
+            if f.height < 16:
+                continue
+            e0 = protection.embed(original, f.kps)
+            eg = protection.embed(aligned, f.kps)
+            ep = protection.embed(protected_img, f.kps)
+            out.append({
+                "person": i + 1, "face_px": round(f.height),
+                "arcface_generative": None if e0 is None or eg is None else round(float(e0 @ eg), 3),
+                "arcface_protected": None if e0 is None or ep is None else round(float(e0 @ ep), 3),
+                "original": encode(protection.face_crop(original, f, 128)),
+                "generative": encode(protection.face_crop(aligned, f, 128)),
+                "protected": encode(protection.face_crop(protected_img, f, 128))})
+        return out
 
     def generate_scene_protected(scene, model):
         """A whole-scene edit (a relight, a background swap): keep it everywhere,
@@ -276,12 +306,14 @@ def create_app(selection="auto", removal="auto"):
             except RuntimeError as exc:
                 return jsonify(error=str(exc)), 502
         try:
-            out, metrics, union = protection.protect_scene(scene, generated, grade=grade)
+            out, metrics, masks, aligned = protection.protect_scene(scene, generated, grade=grade)
         except FileNotFoundError as exc:
             return jsonify(error=str(exc)), 503
+        union = np.zeros(scene.shape[:2], np.uint8)
+        for m in masks:
+            union |= m.astype(np.uint8) * 255
         overlay = out.copy()
-        contours, _ = cv2.findContours((union > 0).astype(np.uint8),
-                                       cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        contours, _ = cv2.findContours(union, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         cv2.drawContours(overlay, contours, -1, (80, 220, 120), 3)
 
         def encode(pixels, fmt="JPEG"):
@@ -292,7 +324,8 @@ def create_app(selection="auto", removal="auto"):
         return jsonify(
             scene_mode=True, info=info, metrics=metrics,
             images={"original": encode(scene), "generative": encode(generated),
-                    "protected": encode(out, "PNG"), "region": encode(overlay)})
+                    "protected": encode(out, "PNG"), "region": encode(overlay),
+                    "people_faces": face_triptychs(scene, aligned, out, masks, encode)})
 
     @app.errorhandler(ValueError)
     def invalid(error):

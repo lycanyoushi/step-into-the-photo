@@ -423,7 +423,7 @@ def protect_scene(original, generated, grade=True, feather=3.0):
     metrics = {"size": [w, h], "alignment": {k: v for k, v in alignment.items() if k != "H"},
                "people": len(people), "restored_fraction": round(float((union > 0).mean()), 4),
                "graded": bool(grade), "arcface_restored": faces}
-    return out, metrics, union
+    return out, metrics, [m for m, _ in people], base
 
 
 # --------------------------------------------------------------------------- visitor face
@@ -774,7 +774,7 @@ def main():
     if a.scene_mode:
         out_dir = Path(a.out)
         out_dir.mkdir(parents=True, exist_ok=True)
-        out_img, metrics, _ = protect_scene(scene, generated, grade=not a.no_grade)
+        out_img, metrics, _masks, _base = protect_scene(scene, generated, grade=not a.no_grade)
         cv2.imwrite(str(out_dir / "protected.png"), cv2.cvtColor(out_img, cv2.COLOR_RGB2BGR))
         (out_dir / "metrics.json").write_text(json.dumps(metrics, indent=1))
         print(f"scene edit kept, {metrics['people']} people restored "

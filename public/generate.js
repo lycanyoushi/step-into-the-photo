@@ -68,22 +68,32 @@ async function loadHandoff() {
   if (prompt) $('prompt').value = prompt;
 }
 
-$('sample').onclick = async () => {
-  try {
-    const [s, v] = await Promise.all([fetch('samples/first-flight.jpg'), fetch('samples/traveler.png')]);
-    if (!s.ok || !v.ok) throw new Error();
-    files.scene = await s.blob();
-    files.visitor = await v.blob();
-    $('scene-preview').src = URL.createObjectURL(files.scene);
-    $('drop-scene').classList.add('filled');
-    $('visitor-preview').src = URL.createObjectURL(files.visitor);
-    $('drop-visitor').classList.add('filled');
-    document.querySelector('input[name="mode"][value="visitor"]').checked = true;
-    applyMode();
-    if (!$('prompt').value) $('prompt').value = 'standing on the sand to the right, watching the aircraft';
-    status('Sample loaded — press Generate & protect.');
-  } catch { status('Could not load the sample images.', true); }
-};
+async function loadSample(key, url, dropId, previewId) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`could not load ${url}`);
+  files[key] = await r.blob();
+  $(previewId).src = URL.createObjectURL(files[key]);
+  $(dropId).classList.add('filled');
+}
+for (const b of document.querySelectorAll('[data-sample-scene]'))
+  b.onclick = async () => {
+    try {
+      await loadSample('scene', b.dataset.sampleScene, 'drop-scene', 'scene-preview');
+      if (b.dataset.prompt && !$('prompt').value) $('prompt').value = b.dataset.prompt;
+      status(`Photograph loaded: ${b.textContent}.`);
+    } catch (e) { status(e.message, true); }
+  };
+for (const b of document.querySelectorAll('[data-sample-visitor]'))
+  b.onclick = async () => {
+    try {
+      await loadSample('visitor', b.dataset.sampleVisitor, 'drop-visitor', 'visitor-preview');
+      status(`Visitor loaded: ${b.textContent}.`);
+    } catch (e) { status(e.message, true); }
+  };
+// The group-photo sample is local-only (never in the repo): show its chip only if present.
+fetch('samples/group.jpg', { method: 'HEAD' })
+  .then((r) => { if (r.ok) $('chip-group').hidden = false; })
+  .catch(() => {});
 
 // ------------------------------------------------------------------ misc ui
 $('band').oninput = () => ($('band-out').value = `${Number($('band').value).toFixed(1)}%`);
@@ -194,9 +204,36 @@ function render(body) {
     $('faces-figure').hidden = !body.images.faces;
     if (body.images.faces) $('img-faces').src = body.images.faces;
   }
+  renderFaces(body.images.people_faces || []);
   $('details').textContent = `Engine: ${engine}. Alignment: ${align}` +
     (a.inliers ? ` (${a.inliers} matched points, scale ${a.scale})` : '') + '.';
   $('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+// ------------------------------------------------------------------ face check
+let faceList = [];
+function renderFaces(list) {
+  faceList = list;
+  $('facecheck').hidden = !list.length;
+  if (!list.length) return;
+  $('facebar').innerHTML = list.map((p, i) =>
+    `<button type="button" class="lay" data-face="${i}" aria-pressed="false">Person ${p.person}</button>`).join('');
+  for (const b of $('facebar').querySelectorAll('button'))
+    b.onclick = () => showFace(Number(b.dataset.face));
+  showFace(0);
+}
+function showFace(i) {
+  for (const b of $('facebar').querySelectorAll('button'))
+    b.setAttribute('aria-pressed', String(Number(b.dataset.face) === i));
+  const p = faceList[i];
+  const score = (v) => (v === null || v === undefined) ? 'identity: –'
+    : `identity: ${v.toFixed(3)}`;
+  const tile = (src, label, sub) =>
+    `<div class="ftile"><img src="${src}" alt="${label}, person ${p.person}"><b>${label}</b><span>${sub}</span></div>`;
+  $('triptych').innerHTML =
+    tile(p.original, 'Original', `face ${p.face_px}px`) +
+    tile(p.generative, 'AI version', score(p.arcface_generative)) +
+    tile(p.protected, 'Protected', score(p.arcface_protected));
 }
 
 // ------------------------------------------------------------------ submit

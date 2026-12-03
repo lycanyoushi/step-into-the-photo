@@ -38,8 +38,8 @@ grade = np.clip(orig.astype(np.float32) * [1.14, 1.0, 0.72] + [16, 6, 0], 0, 255
 M = np.float32([[1, 0, 6], [0, 1, 4]])
 generated = cv2.warpAffine(grade, M, (w, h), borderMode=cv2.BORDER_REPLICATE)
 
-out, metrics, _ = protect_scene(orig, generated, grade=True)
-out_exact, m_exact, _ = protect_scene(orig, generated, grade=False)
+out, metrics, _masks, _base = protect_scene(orig, generated, grade=True)
+out_exact, m_exact, _m2, _b2 = protect_scene(orig, generated, grade=False)
 
 union = np.zeros((h, w), np.uint8)
 for m, _ in people_masks(orig):

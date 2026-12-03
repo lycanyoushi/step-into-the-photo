@@ -113,9 +113,16 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .compare input[type=range]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize}
 
 .layerbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.layerbar .lay{border:1px solid var(--line);background:var(--panel);border-radius:999px;
+.lay{border:1px solid var(--line);background:var(--panel);border-radius:999px;
   padding:6px 13px;cursor:pointer;font-weight:600;color:var(--muted)}
-.layerbar .lay[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--ink)}
+.lay[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--ink)}
+.subhead{font:600 11px var(--head);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:2px 0 0}
+.facebar{display:flex;gap:8px;flex-wrap:wrap}
+.triptych{display:flex;gap:16px;flex-wrap:wrap}
+.ftile{display:grid;gap:5px;justify-items:center}
+.ftile img{width:124px;height:124px;object-fit:cover;border-radius:10px;border:1px solid var(--line);background:var(--panel-2)}
+.ftile b{font:600 12px var(--head)}
+.ftile span{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
 .layerbar .spacer{flex:1}
 .layerbar a{color:var(--accent);font-weight:600;text-decoration:none;font-size:13px}
 .layerbar a:hover{text-decoration:underline}
@@ -194,8 +201,11 @@ footer .spacer{flex:1}
           <img id="scene-preview" alt="">
           <div class="txt"><b>Choose the photograph</b><span>drop it here · JPEG, PNG, HEIC · up to 40&nbsp;MP</span></div>
         </label>
-        <div class="row"><button type="button" class="ghost" id="sample">Try the sample pair</button>
-          <span class="note">Kitty Hawk, 1903 + the traveler</span></div>
+        <div class="row"><span class="note">Samples:</span>
+          <button type="button" class="ghost" data-sample-scene="samples/first-flight.jpg"
+            data-prompt="standing on the sand to the right, watching the aircraft">Kitty Hawk, 1903</button>
+          <button type="button" class="ghost" id="chip-group" data-sample-scene="samples/group.jpg" hidden>Your group photo</button>
+        </div>
       </div>
 
       <div class="step"><h3><b>2</b>What should change?</h3>
@@ -208,6 +218,13 @@ footer .spacer{flex:1}
           <img id="visitor-preview" alt="">
           <div class="txt"><b>The person to add</b><span>a clear photo, face visible</span></div>
         </label>
+        <div class="row" data-mode="visitor"><span class="note">Try:</span>
+          <button type="button" class="ghost" data-sample-visitor="samples/traveler.png">The traveler</button>
+          <button type="button" class="ghost" data-sample-visitor="samples/visitors/hopper.jpg">Adm. Hopper</button>
+          <button type="button" class="ghost" data-sample-visitor="samples/visitors/lincoln.jpg">Lincoln</button>
+          <button type="button" class="ghost" data-sample-visitor="samples/visitors/earhart.jpg">Earhart</button>
+          <button type="button" class="ghost" data-sample-visitor="samples/visitors/twain.jpg">Mark Twain</button>
+        </div>
         <label class="switch" data-mode="visitor"><input type="checkbox" id="visitor-face" checked>
           <div><b>Use their real face</b><span>paste the visitor’s own face over the AI’s version</span></div></label>
         <label class="switch" data-mode="scene" hidden><input type="checkbox" id="grade" checked>
@@ -271,6 +288,11 @@ footer .spacer{flex:1}
           <p id="headline"></p>
           <div class="kpis" id="kpis"></div>
           <div class="table-wrap" id="people-wrap"><table id="people"></table></div>
+          <div id="facecheck" hidden style="display:grid;gap:10px">
+            <h3 class="subhead">Face check — before &amp; after, per person</h3>
+            <div class="facebar" id="facebar"></div>
+            <div class="triptych" id="triptych"></div>
+          </div>
           <figure id="faces-figure" style="margin:0" hidden>
             <img id="img-faces" alt="visitor face comparison">
           </figure>
@@ -385,24 +407,31 @@ footer .spacer{flex:1}
           <text x="361" y="126" text-anchor="middle">every real person written back</text>
         </svg></figure></div></div>
       <div class="card hstep"><div class="n">5</div><div>
-        <h3>Guards against the classic artefacts</h3>
-        <p>The visitor’s body is kept <b>opaque</b> — segmentation holes are filled so an original
-        shoe can’t ghost through a trouser leg. The optional <b>real-face paste</b> stops at the inner
-        face, trims anything inside the oval that isn’t the visitor’s skin (hair, backdrop, stickers),
-        and lets the scene relight the face without re-tinting it.</p>
-        <figure class="fig"><svg width="470" height="120" viewBox="0 0 470 120" role="img" aria-label="segmentation holes are filled so nothing shows through; the face paste keeps only verified skin">
-          <path d="M60 24c22 0 24 18 24 34 0 22-6 44-10 52h-28c-4-8-10-30-10-52 0-16 2-34 24-34z" fill="var(--band)" opacity=".85"/>
-          <circle cx="52" cy="66" r="9" fill="var(--paper)"/>
-          <path d="M44 61l16 10m0-10-16 10" stroke="var(--danger)" stroke-width="2.5"/>
-          <text x="60" y="114" text-anchor="middle">hole → shoe ghosts through</text>
-          <path d="M118 62h24m0 0-7-6m7 6-7 6" stroke="var(--muted)" stroke-width="2" fill="none"/>
-          <path d="M196 24c22 0 24 18 24 34 0 22-6 44-10 52h-28c-4-8-10-30-10-52 0-16 2-34 24-34z" fill="var(--band)"/>
-          <text x="196" y="114" text-anchor="middle">filled: opaque body</text>
-          <ellipse cx="366" cy="60" rx="58" ry="46" fill="none" stroke="var(--line)" stroke-width="2"/>
-          <ellipse cx="366" cy="64" rx="34" ry="30" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="2.5"/>
-          <path d="M320 28c10-12 32-18 46-18" stroke="var(--band)" stroke-width="5" fill="none" stroke-linecap="round" stroke-dasharray="2 7"/>
-          <path d="M408 34l12-12m0 12-12-12" stroke="var(--danger)" stroke-width="2.5"/>
-          <text x="366" y="114" text-anchor="middle">only verified skin is pasted</text>
+        <h3>No see-through people</h3>
+        <p>The outline the app gets for the new person is never perfect — it can have small gaps,
+        for example where a shoe or a hand from the original photo overlapped them. Through each
+        gap, the <b>old photo used to show</b>, so the new person looked partly transparent. The
+        app now closes those gaps before compositing, so their body is solid.</p>
+        <p>The same idea protects the <b>face swap</b>: when the visitor’s real face is pasted on,
+        only pixels that are actually their skin are used. Hair hanging over the forehead, the wall
+        behind them in their photo, even a sticker on their cheek — all of that is recognised and
+        left out, so none of it gets stamped onto the result.</p>
+        <figure class="fig"><svg width="470" height="150" viewBox="0 0 470 150" role="img" aria-label="gaps in the person's outline are closed so nothing shows through, and only real skin is used for the face swap">
+          <path d="M78 14c22 0 24 18 24 34 0 20-6 38-10 46h-28c-4-8-10-26-10-46 0-16 2-34 24-34z" fill="var(--band)" opacity=".9"/>
+          <circle cx="71" cy="52" r="8" fill="var(--paper)"/>
+          <path d="M96 66c3-6 12-7 16-2" stroke="var(--paper)" stroke-width="7" fill="none"/>
+          <text x="78" y="116" text-anchor="middle">gaps in the outline:</text>
+          <text x="78" y="130" text-anchor="middle">the old photo shows through</text>
+          <path d="M136 52h24m0 0-7-6m7 6-7 6" stroke="var(--muted)" stroke-width="2" fill="none"/>
+          <path d="M216 14c22 0 24 18 24 34 0 20-6 38-10 46h-28c-4-8-10-26-10-46 0-16 2-34 24-34z" fill="var(--band)"/>
+          <text x="216" y="116" text-anchor="middle">gaps closed:</text>
+          <text x="216" y="130" text-anchor="middle">the person is solid</text>
+          <ellipse cx="376" cy="50" rx="56" ry="40" fill="none" stroke="var(--line)" stroke-width="2" stroke-dasharray="4 4"/>
+          <ellipse cx="376" cy="54" rx="32" ry="26" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="2.5"/>
+          <path d="M332 22c10-11 30-16 44-16" stroke="var(--band)" stroke-width="5" fill="none" stroke-linecap="round" stroke-dasharray="2 7"/>
+          <path d="M416 24l10-10m0 10-10-10" stroke="var(--danger)" stroke-width="2.5"/>
+          <text x="376" y="116" text-anchor="middle">face swap: only real skin (green);</text>
+          <text x="376" y="130" text-anchor="middle">hair, backdrop, stickers left out ✕</text>
         </svg></figure></div></div>
       <div class="card hstep"><div class="n">6</div><div>
         <h3>Optional: grade the people into the new look</h3>

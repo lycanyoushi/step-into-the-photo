@@ -5,3 +5,6 @@ __pycache__/
 /arena-with-me.jpg
 # Generated composites, metrics and figures (may contain photos of people)
 outputs/
+
+# Local-only sample (photos of people, never published)
+public/samples/group.jpg
