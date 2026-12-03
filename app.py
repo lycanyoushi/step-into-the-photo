@@ -209,7 +209,7 @@ def create_app(selection="auto", removal="auto"):
         """Ask a generative editor for the composite, then keep the original people.
 
         Form: scene, visitor (images), optional generated (an image made elsewhere,
-        which skips the API), prompt, model (kontext | qwen), band (fraction)."""
+        which skips the API), prompt, model (kontext | qwen | openai), band (fraction)."""
         # Full-resolution phone photos (24 MP and more) are the normal input here.
         scene = read_image("scene", max_pixels=40_000_000)
         visitor = read_image("visitor", max_pixels=40_000_000) if "visitor" in request.files else None

@@ -1,13 +1,16 @@
-"""Send the photograph, the visitor and a prompt to a generative editor on fal.ai.
+"""Send the photograph, the visitor and a prompt to a generative editor.
 
-Two multi-image editors are supported:
+Three multi-image editors are supported:
     kontext   fal-ai/flux-pro/kontext/max/multi   (FLUX.1 Kontext [max], multi-image)
     qwen      fal-ai/qwen-image-edit-plus          (Qwen-Image-Edit-2509)
+    openai    gpt-image-2 or OPENAI_IMAGE_MODEL    (OpenAI images/edits)
 
-The key is read from the FAL_KEY environment variable when a request is made; it is
-never logged or returned. Images are sent inline as base64 data URIs, so the photos
-leave this machine for fal.ai. Results are cached under the model cache directory,
-keyed by a hash of the inputs, so re-running an evaluation does not pay twice.
+The fal.ai key is read from the FAL_KEY environment variable and the OpenAI key from
+OPENAI_API_KEY when a request is made; neither is logged or returned. Images are sent
+to the chosen service, so the photos leave this machine. The OpenAI editor ignores the
+seed and takes quality from OPENAI_IMAGE_QUALITY (low, medium or high; medium unset).
+Results are cached under the model cache directory, keyed by a hash of the inputs, so
+re-running an evaluation does not pay twice.
 """
 
 from __future__ import annotations
@@ -28,8 +31,12 @@ from server.weights import CACHE
 ENDPOINTS = {
     "kontext": "fal-ai/flux-pro/kontext/max/multi",
     "qwen": "fal-ai/qwen-image-edit-plus",
+    "openai": "gpt-image",
 }
 QUEUE = "https://queue.fal.run/"
+OPENAI_URL = "https://api.openai.com/v1/images/edits"
+# The sizes the gpt-image editors can return, by aspect ratio.
+OPENAI_SIZES = {"1024x1024": 1.0, "1536x1024": 1.5, "1024x1536": 2 / 3}
 GENERATIONS = CACHE / "generations"
 KONTEXT_RATIOS = {"21:9": 21 / 9, "16:9": 16 / 9, "4:3": 4 / 3, "3:2": 3 / 2, "1:1": 1.0,
                   "2:3": 2 / 3, "3:4": 3 / 4, "9:16": 9 / 16, "9:21": 9 / 21}
@@ -48,7 +55,7 @@ def build_prompt(placement: str) -> str:
 
 
 def available() -> bool:
-    return bool(os.environ.get("FAL_KEY"))
+    return bool(os.environ.get("FAL_KEY") or os.environ.get("OPENAI_API_KEY"))
 
 
 def _data_uri(rgb: np.ndarray, side: int = 1536) -> str:
@@ -57,6 +64,56 @@ def _data_uri(rgb: np.ndarray, side: int = 1536) -> str:
     buf = io.BytesIO()
     im.save(buf, "JPEG", quality=93)
     return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def _png_bytes(rgb: np.ndarray, side: int = 1536) -> bytes:
+    im = Image.fromarray(rgb)
+    im.thumbnail((side, side), Image.LANCZOS)
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def _generate_openai(scene: np.ndarray, visitor: np.ndarray, prompt: str, timeout: float):
+    h, w = scene.shape[:2]
+    model = os.environ.get("OPENAI_IMAGE_MODEL", "gpt-image-2")
+    size = min(OPENAI_SIZES, key=lambda k: abs(np.log(OPENAI_SIZES[k] / (w / h))))
+    quality = os.environ.get("OPENAI_IMAGE_QUALITY", "medium")
+    scene_png, visitor_png = _png_bytes(scene), _png_bytes(visitor)
+    digest = hashlib.sha256(
+        json.dumps({"endpoint": model, "prompt": prompt, "size": size, "quality": quality},
+                   sort_keys=True).encode() + scene_png + visitor_png).hexdigest()[:24]
+    cached = GENERATIONS / f"openai-{digest}.png"
+    info = {"endpoint": model, "prompt": prompt, "size": size, "quality": quality, "cache": str(cached)}
+    if cached.is_file():
+        return np.array(Image.open(cached).convert("RGB")), {**info, "cached": True}
+
+    key = os.environ.get("OPENAI_API_KEY")
+    if not key:
+        raise RuntimeError("Set the OPENAI_API_KEY environment variable (your OpenAI key) before starting the studio.")
+    start = time.time()
+
+    def call(extra):
+        return requests.post(
+            OPENAI_URL,
+            headers={"Authorization": f"Bearer {key}"},
+            data={"model": model, "prompt": prompt, "size": size, "n": 1,
+                  "quality": quality, **extra},
+            files=[("image[]", ("scene.png", scene_png, "image/png")),
+                   ("image[]", ("visitor.png", visitor_png, "image/png"))],
+            timeout=timeout)
+
+    # input_fidelity keeps faces closer to the inputs, but not every model takes it.
+    r = call({"input_fidelity": "high"})
+    if r.status_code == 400 and "input_fidelity" in r.text:
+        r = call({})
+    if r.status_code >= 400:
+        raise RuntimeError(f"OpenAI refused the request ({r.status_code}): {_reason(r)}")
+    raw = base64.b64decode(r.json()["data"][0]["b64_json"])
+    rgb = np.array(Image.open(io.BytesIO(raw)).convert("RGB"))
+    GENERATIONS.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(rgb).save(cached)
+    return rgb, {**info, "cached": False, "seconds": round(time.time() - start, 1)}
 
 
 def _payload(model: str, scene: np.ndarray, visitor: np.ndarray, prompt: str, seed: int) -> dict:
@@ -80,6 +137,8 @@ def generate(scene: np.ndarray, visitor: np.ndarray, placement: str, model: str 
     if model not in ENDPOINTS:
         raise ValueError(f"Unknown model {model!r}; use one of {', '.join(ENDPOINTS)}.")
     prompt = prompt or build_prompt(placement)
+    if model == "openai":
+        return _generate_openai(scene, visitor, prompt, timeout)
     body = _payload(model, scene, visitor, prompt, seed)
     digest = hashlib.sha256(json.dumps({"endpoint": ENDPOINTS[model], **body}, sort_keys=True).encode()).hexdigest()[:24]
     cached = GENERATIONS / f"{model}-{digest}.png"

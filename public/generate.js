@@ -135,7 +135,7 @@ async function start() {
     const s = await (await fetch('/api/status')).json();
     const notes = [];
     if (!s.protect) notes.push('Protection models are missing: run python -m server.weights --model protect.');
-    if (!s.generative_api) notes.push('No FAL_KEY is set on the server, so only “a picture you already generated” works.');
+    if (!s.generative_api) notes.push('Neither FAL_KEY nor OPENAI_API_KEY is set on the server, so only “a picture you already generated” works.');
     $('api-note').textContent = notes.join(' ');
   } catch {}
   await loadHandoff();
