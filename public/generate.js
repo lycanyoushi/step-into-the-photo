@@ -1,144 +1,248 @@
-// Generate a composite with a cloud editor, then keep the original people.
+// Protected Edits: generate with a cloud editor, keep the people, show receipts.
 // The studio hands over its photograph, visitor and prompt through
 // sessionStorage (see sendToGenerator in studio.js).
 
 const $ = (id) => document.getElementById(id);
 const files = { scene: null, visitor: null, generated: null };
+let last = null; // last successful response
 
-function show(img, blob) {
-  img.src = URL.createObjectURL(blob);
+// ------------------------------------------------------------------ tabs
+function selectTab(which) {
+  for (const t of ['edit', 'how']) {
+    $(`tab-${t}`).setAttribute('aria-selected', String(t === which));
+    $(`panel-${t}`).hidden = t !== which;
+  }
 }
+$('tab-edit').onclick = () => selectTab('edit');
+$('tab-how').onclick = () => selectTab('how');
 
-async function fromDataUrl(url) {
-  return (await fetch(url)).blob();
+// ------------------------------------------------------------------ mode
+const mode = () => document.querySelector('input[name="mode"]:checked').value;
+function applyMode() {
+  const m = mode();
+  for (const el of document.querySelectorAll('[data-mode]')) el.hidden = el.dataset.mode !== m;
+  $('prompt').placeholder = m === 'scene'
+    ? 'turn the scene into golden hour · replace the sculpture with a disco ball…'
+    : 'standing at the right end of the group, matching the sunlight…';
+  $('go-label').textContent = m === 'scene' ? 'Restyle & protect' : 'Generate & protect';
 }
+for (const r of document.querySelectorAll('input[name="mode"]')) r.onchange = applyMode;
+
+// ------------------------------------------------------------------ files
+function attach(dropId, inputId, key, previewId) {
+  const drop = $(dropId);
+  const set = (file) => {
+    if (!file) return;
+    files[key] = file;
+    $(previewId).src = URL.createObjectURL(file);
+    drop.classList.add('filled');
+  };
+  $(inputId).onchange = (e) => set(e.target.files[0]);
+  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('drag'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('drag'));
+  drop.addEventListener('drop', (e) => {
+    e.preventDefault(); drop.classList.remove('drag');
+    set(e.dataTransfer.files[0]);
+  });
+}
+attach('drop-scene', 'scene-file', 'scene', 'scene-preview');
+attach('drop-visitor', 'visitor-file', 'visitor', 'visitor-preview');
+attach('drop-generated', 'generated-file', 'generated', 'generated-preview');
 
 async function loadHandoff() {
   if (new URLSearchParams(location.search).get('from') !== 'studio') return;
   const raw = sessionStorage.getItem('step-generate');
   if (!raw) return;
   const { scene, visitor, prompt } = JSON.parse(raw);
-  if (scene) show($('scene-preview'), (files.scene = await fromDataUrl(scene)));
-  if (visitor) show($('visitor-preview'), (files.visitor = await fromDataUrl(visitor)));
+  const fromDataUrl = async (url) => (await fetch(url)).blob();
+  if (scene) {
+    files.scene = await fromDataUrl(scene);
+    $('scene-preview').src = URL.createObjectURL(files.scene);
+    $('drop-scene').classList.add('filled');
+  }
+  if (visitor) {
+    files.visitor = await fromDataUrl(visitor);
+    $('visitor-preview').src = URL.createObjectURL(files.visitor);
+    $('drop-visitor').classList.add('filled');
+  }
   if (prompt) $('prompt').value = prompt;
 }
 
-function bindFile(id, key, preview) {
-  $(id).onchange = (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    files[key] = file;
-    if (preview) show($(preview), file);
-  };
-}
-
+// ------------------------------------------------------------------ misc ui
+$('band').oninput = () => ($('band-out').value = `${Number($('band').value).toFixed(1)}%`);
 function status(text, error = false) {
   $('status').textContent = text;
   $('status').classList.toggle('error', error);
 }
+const fmt = (v, d = 2) => (v === null || v === undefined ? '–' : typeof v === 'number' ? v.toFixed(d) : v);
 
-const fmt = (v, digits = 2) => (v === null || v === undefined ? '–' : typeof v === 'number' ? v.toFixed(digits) : v);
+// ------------------------------------------------------------------ compare slider
+function setSlider(pct) {
+  const c = $('compare');
+  c.querySelector('.top').style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
+  $('handle').style.left = `calc(${pct}% - 1px)`;
+}
+$('slider').oninput = (e) => setSlider(Number(e.target.value));
 
-function render({ metrics, images, info }) {
+function showLayer(name) {
+  if (!last) return;
+  for (const b of document.querySelectorAll('.lay'))
+    b.setAttribute('aria-pressed', String(b.dataset.layer === name));
+  const src = name === 'protected'
+    ? (last.images.protected_face || last.images.protected)
+    : last.images[name];
+  $('img-top').src = src;
+  $('tag-right').textContent =
+    { protected: 'Protected', generative: 'AI raw', region: 'AI’s region' }[name];
+}
+for (const b of document.querySelectorAll('.lay')) b.onclick = () => showLayer(b.dataset.layer);
+
+// ------------------------------------------------------------------ render
+function kpi(value, label) {
+  return `<div class="kpi"><b>${value}</b><span>${label}</span></div>`;
+}
+
+function render(body) {
+  last = body;
+  $('empty').hidden = true;
   $('results').hidden = false;
-  for (const name of ['generative', 'protected', 'original', 'region']) $(`img-${name}`).src = images[name];
-  // With the visitor's own face pasted, that is the final picture.
-  const own = images.protected_face;
-  if (own) $('img-protected').src = own;
-  $('cap-protected').innerHTML = own
-    ? '<b>Protected</b>: the original people’s pixels restored, and the visitor’s own face'
-    : '<b>Protected</b>: the original people’s pixels restored';
-  $('dl-protected-face').hidden = !own;
-  if (own) $('dl-protected-face').href = own;
-  $('faces-figure').hidden = !images.faces;
-  if (images.faces) $('img-faces').src = images.faces;
-  $('dl-protected').href = images.protected;
-  $('dl-generative').href = images.generative;
-  $('dl-metrics').href = URL.createObjectURL(new Blob([JSON.stringify({ info, metrics }, null, 2)], { type: 'application/json' }));
+  $('img-base').src = body.images.original;
+  showLayer('protected');
+  setSlider(50);
+  $('slider').value = 50;
+  $('dl-protected').href = body.images.protected_face || body.images.protected;
+  $('dl-generative').href = body.images.generative;
+  $('dl-metrics').href = URL.createObjectURL(
+    new Blob([JSON.stringify(body.metrics ?? body, null, 2)], { type: 'application/json' }));
 
-  const rows = metrics.original_people
-    .map(
-      (p) => `<tr><td>Person ${p.person}${p.face_covered ? ' (face behind visitor)' : ''}</td>
-      <td>${p.face_px ?? '–'}</td>
-      <td>${p.face_px ? (p.arcface_generative === null ? 'lost' : fmt(p.arcface_generative, 3)) : '–'}</td>
-      <td>${fmt(p.arcface_protected, 3)}</td>
-      <td>${fmt(p.pixel_mad_generative, 1)}</td><td>${fmt(p.pixel_mad_protected, 1)}</td>
-      <td>${p.covered_by_visitor ? Math.round(100 * p.covered_by_visitor) + '%' : '0%'}</td></tr>`
-    )
-    .join('');
-  $('people').innerHTML = `<tr><th>Original person</th><th>Face (px)</th><th>ArcFace, generative</th><th>ArcFace, protected</th>
-    <th>MAD, generative</th><th>MAD, protected</th><th>Covered by visitor</th></tr>${rows}`;
+  const m = body.metrics;
+  const a = m.alignment || {};
+  const align = a.method === 'homography' ? `${a.residual_px} px alignment` : 'resize alignment';
+  const engine = body.info?.endpoint
+    ? `${body.info.endpoint}${body.info.cached ? ' · cached' : body.info.seconds ? ` · ${body.info.seconds}s` : ''}`
+    : 'generated elsewhere';
 
-  const s = metrics.summary || {};
-  const v = metrics.visitor || {};
-  let line;
-  if (!metrics.volunteer_found) {
-    line = 'No new person was found in the generated picture, so nothing was taken from it.';
-  } else if (s.faces) {
-    const lost = s.faces_lost_by_generative ? `, and lost ${s.faces_lost_by_generative} of them entirely` : '';
-    line = `The generative model moved the original faces to an average ArcFace similarity of ${fmt(s.mean_arcface_generative, 2)}${lost}; protected, they stay at ${fmt(s.mean_arcface_protected, 2)}.`;
-    const vf = metrics.visitor_face;
-    if (vf?.pasted && vf.arcface_after !== null)
-      line += ` The model’s version of the visitor resembles their photo at ${fmt(vf.arcface_before, 2)}; with their own face pasted back, ${fmt(vf.arcface_after, 2)}.`;
-    else if (v.arcface_protected !== undefined && v.arcface_protected !== null)
-      line += ` The visitor still resembles their photo (${fmt(v.arcface_protected, 2)}).`;
+  if (body.scene_mode) {
+    const sims = m.arcface_restored || [];
+    const worst = sims.length ? Math.min(...sims) : null;
+    $('badge').textContent = sims.length ? `${sims.length} PEOPLE VERIFIED` : 'PEOPLE RESTORED';
+    $('headline').textContent =
+      `The whole scene took the edit; ${m.people} people were written back` +
+      (m.graded ? ', graded into the new look' : ', bit-exact') +
+      (worst !== null ? `. Identity after restoration: ${fmt(worst, 3)}–${fmt(Math.max(...sims), 3)} (1.0 = identical).` : '.');
+    $('kpis').innerHTML =
+      kpi(`${(100 * (1 - m.restored_fraction)).toFixed(1)}%`, 'of the picture is the edit') +
+      kpi(`${m.people}`, 'people restored') +
+      (worst !== null ? kpi(fmt(worst, 3), 'lowest identity score') : '') +
+      kpi(m.graded ? 'graded' : 'bit-exact', 'restoration');
+    $('people-wrap').hidden = !sims.length;
+    $('people').innerHTML = sims.length
+      ? `<thead><tr><th>Person</th><th>ArcFace, restored vs original</th></tr></thead>` +
+        sims.map((s, i) => `<tr><td>Person ${i + 1}</td><td class="good">${fmt(s, 3)}</td></tr>`).join('')
+      : '';
+    $('faces-figure').hidden = true;
   } else {
-    line = `The original people changed by ${fmt(s.mean_pixel_mad_generative, 1)} levels on average in the generative picture, and by ${fmt(s.mean_pixel_mad_protected, 1)} protected. No face was large enough to measure identity.`;
+    const s = m.summary || {};
+    $('badge').textContent = s.faces ? `${s.faces} PEOPLE VERIFIED` : 'PEOPLE RESTORED';
+    let line;
+    if (!m.volunteer_found) {
+      line = 'No new person was found in the generated picture, so nothing was taken from it.';
+    } else if (s.faces) {
+      const lost = s.faces_lost_by_generative ? `, and lost ${s.faces_lost_by_generative} of them entirely` : '';
+      line = `The AI moved the original faces to an average identity of ${fmt(s.mean_arcface_generative)}${lost}; protected, they stay at ${fmt(s.mean_arcface_protected)}.`;
+      const vf = m.visitor_face;
+      if (vf?.pasted && vf.arcface_after !== null)
+        line += ` The visitor, with their own face pasted back: ${fmt(vf.arcface_after)} resemblance to their photo.`;
+      else if (m.visitor?.arcface_protected != null)
+        line += ` The visitor resembles their photo at ${fmt(m.visitor.arcface_protected)}.`;
+    } else {
+      line = `The original people changed by ${fmt(s.mean_pixel_mad_generative, 1)} levels in the AI's picture and ${fmt(s.mean_pixel_mad_protected, 1)} protected; no face was large enough to measure identity.`;
+    }
+    $('headline').textContent = line;
+    $('kpis').innerHTML =
+      kpi(`${(100 * m.changed_area_fraction).toFixed(1)}%`, 'of the picture came from the AI') +
+      (s.faces ? kpi(fmt(s.mean_arcface_generative), 'identity, AI raw') +
+                 kpi(fmt(s.mean_arcface_protected), 'identity, protected') : '') +
+      kpi(`${m.band_px}px`, 'blending band');
+    const rows = (m.original_people || []).map((p) =>
+      `<tr><td>Person ${p.person}${p.face_covered ? ' (face behind visitor)' : ''}</td>
+       <td>${p.face_px ?? '–'}</td>
+       <td>${p.face_px ? (p.arcface_generative === null ? 'lost' : fmt(p.arcface_generative, 3)) : '–'}</td>
+       <td class="good">${fmt(p.arcface_protected, 3)}</td>
+       <td>${fmt(p.pixel_mad_generative, 1)}</td><td>${fmt(p.pixel_mad_protected, 1)}</td></tr>`).join('');
+    $('people-wrap').hidden = !rows;
+    $('people').innerHTML = rows
+      ? `<thead><tr><th>Original person</th><th>Face px</th><th>Identity, AI raw</th><th>Identity, protected</th><th>Pixels moved, AI</th><th>protected</th></tr></thead>${rows}`
+      : '';
+    $('faces-figure').hidden = !body.images.faces;
+    if (body.images.faces) $('img-faces').src = body.images.faces;
   }
-  $('headline').textContent = line;
-  const a = metrics.alignment;
-  $('details').textContent =
-    `${info.endpoint ? `Model: ${info.endpoint}${info.cached ? ' (cached result)' : info.seconds ? `, ${info.seconds} s` : ''}. ` : 'Generated elsewhere. '}` +
-    `Alignment: ${a.method}${a.inliers ? `, ${a.inliers} matched points, ${a.residual_px} px residual, scale ${a.scale}` : ''}. ` +
-    `Taken from the model: ${(100 * metrics.changed_area_fraction).toFixed(1)}% of the picture (band ${metrics.band_px} px).`;
+  $('details').textContent = `Engine: ${engine}. Alignment: ${align}` +
+    (a.inliers ? ` (${a.inliers} matched points, scale ${a.scale})` : '') + '.';
   $('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-async function go() {
+// ------------------------------------------------------------------ submit
+async function go(e) {
+  e.preventDefault();
+  const m = mode();
   if (!files.scene) return status('Choose the photograph first.', true);
-  if (!files.visitor && !files.generated) return status('Choose the visitor’s photo.', true);
+  if (m === 'visitor' && !files.visitor && !files.generated)
+    return status('Choose the person to add (or a picture you already generated).', true);
+  if (m === 'scene' && !$('prompt').value.trim() && !files.generated)
+    return status('Describe the edit, e.g. “turn the scene into golden hour”.', true);
+
   const form = new FormData();
   form.append('scene', files.scene, 'scene.jpg');
-  if (files.visitor) form.append('visitor', files.visitor, 'visitor.jpg');
+  if (m === 'visitor' && files.visitor) form.append('visitor', files.visitor, 'visitor.jpg');
   if (files.generated) form.append('generated', files.generated, 'generated.png');
   form.append('prompt', $('prompt').value);
   form.append('model', $('model').value);
-  form.append('band', String(Number($('band').value) / 100));
-  form.append('visitor_face', $('visitor-face').checked ? '1' : '0');
-  $('go').disabled = true;
+  form.append('mode', m);
+  if (m === 'scene') form.append('grade', $('grade').checked ? '1' : '0');
+  else {
+    form.append('band', String(Number($('band').value) / 100));
+    form.append('visitor_face', $('visitor-face').checked ? '1' : '0');
+  }
+
+  const btn = $('go');
+  btn.disabled = true;
+  btn.classList.add('busy');
   const start = performance.now();
+  const engine = $('model').selectedOptions[0].text;
   const tick = setInterval(() => {
     const s = Math.round((performance.now() - start) / 1000);
-    status(files.generated ? `Finding the people and measuring… ${s} s` : `Generating with ${$('model').selectedOptions[0].text}, then measuring… ${s} s`);
+    status(files.generated ? `Finding the people and measuring… ${s}s`
+                           : `${engine} is drawing, then protecting… ${s}s`);
   }, 500);
   try {
     const response = await fetch('/api/generate-protected', { method: 'POST', body: form });
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || response.statusText);
-    status(`Done in ${Math.round((performance.now() - start) / 1000)} s.`);
+    status(`Done in ${Math.round((performance.now() - start) / 1000)}s.`);
     render(body);
   } catch (error) {
     status(error.message, true);
   } finally {
     clearInterval(tick);
-    $('go').disabled = false;
+    btn.disabled = false;
+    btn.classList.remove('busy');
   }
 }
+$('form').addEventListener('submit', go);
 
+// ------------------------------------------------------------------ boot
 async function start() {
-  bindFile('scene-file', 'scene', 'scene-preview');
-  bindFile('visitor-file', 'visitor', 'visitor-preview');
-  bindFile('generated-file', 'generated', null);
-  $('band').oninput = () => ($('band-out').value = `${Number($('band').value).toFixed(1)}%`);
-  $('go').onclick = go;
+  applyMode();
   try {
     const s = await (await fetch('/api/status')).json();
     const notes = [];
     if (!s.protect) notes.push('Protection models are missing: run python -m server.weights --model protect.');
-    if (!s.generative_api) notes.push('Neither FAL_KEY nor OPENAI_API_KEY is set on the server, so only “a picture you already generated” works.');
-    $('api-note').textContent = notes.join(' ');
-  } catch {}
+    if (!s.generative_api) notes.push('No FAL_KEY or OPENAI_API_KEY on the server: only “a picture you already generated” works.');
+    if (notes.length) status(notes.join(' '), true);
+    $('engine-chip').hidden = false;
+    $('engine-name').textContent = s.generative_api ? 'ready' : 'key missing';
+  } catch { /* status chip stays hidden */ }
   await loadHandoff();
 }
-
 start();

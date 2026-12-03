@@ -8,7 +8,7 @@ Three multi-image editors are supported:
 The fal.ai key is read from the FAL_KEY environment variable and the OpenAI key from
 OPENAI_API_KEY when a request is made; neither is logged or returned. Images are sent
 to the chosen service, so the photos leave this machine. The OpenAI editor ignores the
-seed and takes quality from OPENAI_IMAGE_QUALITY (low, medium or high; medium unset).
+seed and takes quality from OPENAI_IMAGE_QUALITY (low, medium or high; high unset).
 Results are cached under the model cache directory, keyed by a hash of the inputs, so
 re-running an evaluation does not pay twice.
 """
@@ -74,15 +74,15 @@ def _png_bytes(rgb: np.ndarray, side: int = 1536) -> bytes:
     return buf.getvalue()
 
 
-def _generate_openai(scene: np.ndarray, visitor: np.ndarray, prompt: str, timeout: float):
+def _generate_openai(scene: np.ndarray, visitor: np.ndarray | None, prompt: str, timeout: float):
     h, w = scene.shape[:2]
     model = os.environ.get("OPENAI_IMAGE_MODEL", "gpt-image-2")
     size = min(OPENAI_SIZES, key=lambda k: abs(np.log(OPENAI_SIZES[k] / (w / h))))
-    quality = os.environ.get("OPENAI_IMAGE_QUALITY", "medium")
-    scene_png, visitor_png = _png_bytes(scene), _png_bytes(visitor)
+    quality = os.environ.get("OPENAI_IMAGE_QUALITY", "high")
+    parts = [_png_bytes(scene)] + ([] if visitor is None else [_png_bytes(visitor)])
     digest = hashlib.sha256(
         json.dumps({"endpoint": model, "prompt": prompt, "size": size, "quality": quality},
-                   sort_keys=True).encode() + scene_png + visitor_png).hexdigest()[:24]
+                   sort_keys=True).encode() + b"".join(parts)).hexdigest()[:24]
     cached = GENERATIONS / f"openai-{digest}.png"
     info = {"endpoint": model, "prompt": prompt, "size": size, "quality": quality, "cache": str(cached)}
     if cached.is_file():
@@ -99,8 +99,8 @@ def _generate_openai(scene: np.ndarray, visitor: np.ndarray, prompt: str, timeou
             headers={"Authorization": f"Bearer {key}"},
             data={"model": model, "prompt": prompt, "size": size, "n": 1,
                   "quality": quality, **extra},
-            files=[("image[]", ("scene.png", scene_png, "image/png")),
-                   ("image[]", ("visitor.png", visitor_png, "image/png"))],
+            files=[("image[]", (f"image{i}.png", p, "image/png"))
+                   for i, p in enumerate(parts)],
             timeout=timeout)
 
     # input_fidelity keeps faces closer to the inputs, but not every model takes it.
@@ -116,9 +116,10 @@ def _generate_openai(scene: np.ndarray, visitor: np.ndarray, prompt: str, timeou
     return rgb, {**info, "cached": False, "seconds": round(time.time() - start, 1)}
 
 
-def _payload(model: str, scene: np.ndarray, visitor: np.ndarray, prompt: str, seed: int) -> dict:
+def _payload(model: str, scene: np.ndarray, visitor: np.ndarray | None, prompt: str, seed: int) -> dict:
     h, w = scene.shape[:2]
-    body = {"prompt": prompt, "image_urls": [_data_uri(scene), _data_uri(visitor)],
+    urls = [_data_uri(scene)] + ([] if visitor is None else [_data_uri(visitor)])
+    body = {"prompt": prompt, "image_urls": urls,
             "num_images": 1, "output_format": "png", "seed": seed}
     if model == "kontext":
         body["aspect_ratio"] = min(KONTEXT_RATIOS, key=lambda k: abs(np.log(KONTEXT_RATIOS[k] / (w / h))))
@@ -131,9 +132,12 @@ def _payload(model: str, scene: np.ndarray, visitor: np.ndarray, prompt: str, se
     return body
 
 
-def generate(scene: np.ndarray, visitor: np.ndarray, placement: str, model: str = "kontext",
+def generate(scene: np.ndarray, visitor: np.ndarray | None, placement: str, model: str = "kontext",
              seed: int = 7, timeout: float = 240.0, prompt: str | None = None):
-    """Return (generated RGB array, info). Raises RuntimeError with a readable message."""
+    """Return (generated RGB array, info). Raises RuntimeError with a readable message.
+
+    With visitor=None only the scene is sent — a whole-scene edit (a relight, a
+    background swap); pass the full instruction as `prompt`."""
     if model not in ENDPOINTS:
         raise ValueError(f"Unknown model {model!r}; use one of {', '.join(ENDPOINTS)}.")
     prompt = prompt or build_prompt(placement)

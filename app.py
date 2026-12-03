@@ -214,6 +214,8 @@ def create_app(selection="auto", removal="auto"):
         scene = read_image("scene", max_pixels=40_000_000)
         visitor = read_image("visitor", max_pixels=40_000_000) if "visitor" in request.files else None
         model = request.form.get("model", "kontext")
+        if request.form.get("mode") == "scene":
+            return generate_scene_protected(scene, model)
         band = float(request.form.get("band", "0.012"))
         if not 0 <= band <= 0.1:
             raise ValueError("Use a band between 0 and 0.1 of the picture's diagonal.")
@@ -254,6 +256,43 @@ def create_app(selection="auto", removal="auto"):
                 "faces": encode(strip) if strip is not None else None,
             },
         )
+
+    def generate_scene_protected(scene, model):
+        """A whole-scene edit (a relight, a background swap): keep it everywhere,
+        restore every original person — graded into the new look unless grade=0.
+
+        Form: scene, prompt (the edit), optional generated (skips the API),
+        grade (default 1), model."""
+        grade = request.form.get("grade", "1") != "0"
+        prompt = request.form.get("prompt", "").strip()
+        info = {"source": "upload"}
+        if "generated" in request.files:
+            generated = read_image("generated", max_pixels=40_000_000)
+        else:
+            if not prompt:
+                raise ValueError("Describe the edit, e.g. 'turn the scene into golden hour'.")
+            try:
+                generated, info = generative_api.generate(scene, None, "", model, prompt=prompt)
+            except RuntimeError as exc:
+                return jsonify(error=str(exc)), 502
+        try:
+            out, metrics, union = protection.protect_scene(scene, generated, grade=grade)
+        except FileNotFoundError as exc:
+            return jsonify(error=str(exc)), 503
+        overlay = out.copy()
+        contours, _ = cv2.findContours((union > 0).astype(np.uint8),
+                                       cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        cv2.drawContours(overlay, contours, -1, (80, 220, 120), 3)
+
+        def encode(pixels, fmt="JPEG"):
+            buffer = io.BytesIO()
+            Image.fromarray(pixels).save(buffer, format=fmt, quality=92)
+            return f"data:image/{fmt.lower()};base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
+
+        return jsonify(
+            scene_mode=True, info=info, metrics=metrics,
+            images={"original": encode(scene), "generative": encode(generated),
+                    "protected": encode(out, "PNG"), "region": encode(overlay)})
 
     @app.errorhandler(ValueError)
     def invalid(error):

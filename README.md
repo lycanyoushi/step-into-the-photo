@@ -181,6 +181,23 @@ python -m server.protect --scene photo.jpg --visitor visitor.jpg --generated gen
 python tests/test_protect.py   # simulated generative drift, no API needed
 ```
 
+The generation page is a small app of its own, with an **Edit** tab and a **How it works** tab that
+walks through every stage of the pipeline. **Restyle the scene** is the inverse protection: the
+model's edit — a relight, a background swap — is kept everywhere, and every original person is
+written back over it (`protect_scene`, or `--scene-mode` on the command line). By default the
+restored people are **graded into the new look**, a per-channel histogram map from their original
+pixels to the model's rendering of them, so they stand in the new light while keeping their own
+geometry and texture; on a real golden-hour edit their identity stayed at ArcFace 0.98–0.99.
+Untick the grade switch for bit-exact restoration. Pixels outside the model's field after alignment
+fall back to the original rather than a smeared border.
+
+Two opacity guards close the artefacts live use found: the visitor's segmentation mask is closed
+and hole-filled with its interior pinned opaque, so an original person's shoe cannot ghost through
+a trouser leg; and the real-face paste stops at the inner face, trims anything inside the oval that
+is not the visitor's skin, and bounds how far the clone may move chroma. `tests/test_face_paste.py`
+and `tests/test_scene_protect.py` hold all of this to figures. The OpenAI editor now defaults to
+high quality (a blind A/B preferred it; set `OPENAI_IMAGE_QUALITY` to change it).
+
 ## Make a composition
 
 ### Step into a family picture live
