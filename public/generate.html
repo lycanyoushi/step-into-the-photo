@@ -425,34 +425,7 @@ footer .spacer{flex:1}
           <text x="361" y="126" text-anchor="middle">every real person written back</text>
         </svg></figure></div></div>
       <div class="card hstep"><div class="n">5</div><div>
-        <h3>No see-through people</h3>
-        <p>The outline the app gets for the new person is never perfect — it can have small gaps,
-        for example where a shoe or a hand from the original photo overlapped them. Through each
-        gap, the <b>old photo used to show</b>, so the new person looked partly transparent. The
-        app now closes those gaps before compositing, so their body is solid.</p>
-        <p>The same idea protects the <b>face swap</b>: when the visitor’s real face is pasted on,
-        only pixels that are actually their skin are used. Hair hanging over the forehead, the wall
-        behind them in their photo, even a sticker on their cheek — all of that is recognised and
-        left out, so none of it gets stamped onto the result.</p>
-        <figure class="fig"><svg width="470" height="150" viewBox="0 0 470 150" role="img" aria-label="gaps in the person's outline are closed so nothing shows through, and only real skin is used for the face swap">
-          <path d="M78 14c22 0 24 18 24 34 0 20-6 38-10 46h-28c-4-8-10-26-10-46 0-16 2-34 24-34z" fill="var(--band)" opacity=".9"/>
-          <circle cx="71" cy="52" r="8" fill="var(--paper)"/>
-          <path d="M96 66c3-6 12-7 16-2" stroke="var(--paper)" stroke-width="7" fill="none"/>
-          <text x="78" y="116" text-anchor="middle">gaps in the outline:</text>
-          <text x="78" y="130" text-anchor="middle">the old photo shows through</text>
-          <path d="M136 52h24m0 0-7-6m7 6-7 6" stroke="var(--muted)" stroke-width="2" fill="none"/>
-          <path d="M216 14c22 0 24 18 24 34 0 20-6 38-10 46h-28c-4-8-10-26-10-46 0-16 2-34 24-34z" fill="var(--band)"/>
-          <text x="216" y="116" text-anchor="middle">gaps closed:</text>
-          <text x="216" y="130" text-anchor="middle">the person is solid</text>
-          <ellipse cx="376" cy="50" rx="56" ry="40" fill="none" stroke="var(--line)" stroke-width="2" stroke-dasharray="4 4"/>
-          <ellipse cx="376" cy="54" rx="32" ry="26" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="2.5"/>
-          <path d="M332 22c10-11 30-16 44-16" stroke="var(--band)" stroke-width="5" fill="none" stroke-linecap="round" stroke-dasharray="2 7"/>
-          <path d="M416 24l10-10m0 10-10-10" stroke="var(--danger)" stroke-width="2.5"/>
-          <text x="376" y="116" text-anchor="middle">face swap: only real skin (green);</text>
-          <text x="376" y="130" text-anchor="middle">hair, backdrop, stickers left out ✕</text>
-        </svg></figure></div></div>
-      <div class="card hstep"><div class="n">6</div><div>
-        <h3>Optional: grade the people into the new look</h3>
+        <h3>Grade the people into the new look</h3>
         <p>After a relight, bit-exact people would glow noon-white in a golden world. Grading fits a
         per-channel histogram map from each person’s original pixels to the model’s rendering of
         them — they take the new colour while keeping their own geometry and texture. Measured on a
@@ -478,7 +451,7 @@ footer .spacer{flex:1}
           <path d="M374 106c0-28 48-28 48 0z" fill="var(--accent)" opacity=".45"/>
           <text x="398" y="116" text-anchor="middle">same person, new light</text>
         </svg></figure></div></div>
-      <div class="card hstep"><div class="n">7</div><div>
+      <div class="card hstep"><div class="n">6</div><div>
         <h3>You get the receipts</h3>
         <p>For every original person: ArcFace identity similarity (1.00 = untouched) and pixel
         difference, for the AI’s raw version and for the protected one, plus the exact fraction of
