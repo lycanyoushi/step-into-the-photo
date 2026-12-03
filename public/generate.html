@@ -120,9 +120,20 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .facebar{display:flex;gap:8px;flex-wrap:wrap}
 .triptych{display:flex;gap:16px;flex-wrap:wrap}
 .ftile{display:grid;gap:5px;justify-items:center}
-.ftile img{width:124px;height:124px;object-fit:cover;border-radius:10px;border:1px solid var(--line);background:var(--panel-2)}
+.ftile img{width:150px;height:150px;object-fit:cover;border-radius:10px;border:1px solid var(--line);background:var(--panel-2)}
 .ftile b{font:600 12px var(--head)}
 .ftile span{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.fcompare{position:relative;width:208px;height:208px;border-radius:10px;overflow:hidden;
+  border:1px solid var(--line);background:var(--panel-2);user-select:none}
+.fcompare>img,.fcompare .top img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.fcompare .top{position:absolute;inset:0;overflow:hidden}
+.fcompare .handle{position:absolute;top:0;bottom:0;width:2px;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.35)}
+.fcompare .knob{position:absolute;top:50%;translate:-50% -50%;width:24px;height:24px;border-radius:50%;
+  background:#fff;color:#111;display:grid;place-items:center;font:700 12px var(--font);box-shadow:0 1px 5px rgba(0,0,0,.35)}
+.fcompare .tag{position:absolute;top:6px;padding:2px 7px;border-radius:6px;background:rgba(0,0,0,.55);
+  color:#fff;font-size:10.5px;font-weight:700}
+.fcompare .tag.l{left:6px}.fcompare .tag.r{right:6px}
+.fcompare input[type=range]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;margin:0}
 .layerbar .spacer{flex:1}
 .layerbar a{color:var(--accent);font-weight:600;text-decoration:none;font-size:13px}
 .layerbar a:hover{text-decoration:underline}

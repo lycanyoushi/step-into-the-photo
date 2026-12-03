@@ -220,14 +220,30 @@ function showFace(i) {
   for (const b of $('facebar').querySelectorAll('button'))
     b.setAttribute('aria-pressed', String(Number(b.dataset.face) === i));
   const p = faceList[i];
-  const score = (v) => (v === null || v === undefined) ? 'identity: –'
-    : `identity: ${v.toFixed(3)}`;
-  const tile = (src, label, sub) =>
-    `<div class="ftile"><img src="${src}" alt="${label}, person ${p.person}"><b>${label}</b><span>${sub}</span></div>`;
+  const sc = (v) => (v === null || v === undefined) ? '–' : v.toFixed(3);
   $('triptych').innerHTML =
-    tile(p.original, 'Original', `face ${p.face_px}px`) +
-    tile(p.generative, 'AI version', score(p.arcface_generative)) +
-    tile(p.protected, 'Protected', score(p.arcface_protected));
+    `<div class="ftile"><img src="${p.original}" alt="original face, person ${p.person}">
+       <b>Original</b><span>as photographed</span></div>
+     <div class="ftile">
+       <div class="fcompare">
+         <img src="${p.generative}" alt="AI draft face, person ${p.person}">
+         <div class="top"><img src="${p.protected}" alt="protected face, person ${p.person}"></div>
+         <div class="handle"><div class="knob">⇆</div></div>
+         <span class="tag l">AI draft</span><span class="tag r">Result</span>
+         <input type="range" min="0" max="100" value="50" aria-label="compare the AI draft and the result for person ${p.person}">
+       </div>
+       <b>AI draft ⇆ Result — drag to compare</b>
+       <span>identity ${sc(p.arcface_generative)} → ${sc(p.arcface_protected)} (1.0 = same person)</span>
+     </div>`;
+  const fc = $('triptych').querySelector('.fcompare');
+  const top = fc.querySelector('.top');
+  const handle = fc.querySelector('.handle');
+  const set = (pct) => {
+    top.style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
+    handle.style.left = `calc(${pct}% - 1px)`;
+  };
+  fc.querySelector('input').oninput = (e) => set(Number(e.target.value));
+  set(50);
 }
 
 // ------------------------------------------------------------------ submit

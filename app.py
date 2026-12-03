@@ -282,9 +282,9 @@ def create_app(selection="auto", removal="auto"):
                 "person": i + 1, "face_px": round(f.height),
                 "arcface_generative": None if e0 is None or eg is None else round(float(e0 @ eg), 3),
                 "arcface_protected": None if e0 is None or ep is None else round(float(e0 @ ep), 3),
-                "original": encode(protection.face_crop(original, f, 128)),
-                "generative": encode(protection.face_crop(aligned, f, 128)),
-                "protected": encode(protection.face_crop(protected_img, f, 128))})
+                "original": encode(protection.face_crop(original, f, 192)),
+                "generative": encode(protection.face_crop(aligned, f, 192)),
+                "protected": encode(protection.face_crop(protected_img, f, 192))})
         return out
 
     def generate_scene_protected(scene, model):
