@@ -68,6 +68,23 @@ async function loadHandoff() {
   if (prompt) $('prompt').value = prompt;
 }
 
+$('sample').onclick = async () => {
+  try {
+    const [s, v] = await Promise.all([fetch('samples/first-flight.jpg'), fetch('samples/traveler.png')]);
+    if (!s.ok || !v.ok) throw new Error();
+    files.scene = await s.blob();
+    files.visitor = await v.blob();
+    $('scene-preview').src = URL.createObjectURL(files.scene);
+    $('drop-scene').classList.add('filled');
+    $('visitor-preview').src = URL.createObjectURL(files.visitor);
+    $('drop-visitor').classList.add('filled');
+    document.querySelector('input[name="mode"][value="visitor"]').checked = true;
+    applyMode();
+    if (!$('prompt').value) $('prompt').value = 'standing on the sand to the right, watching the aircraft';
+    status('Sample loaded — press Generate & protect.');
+  } catch { status('Could not load the sample images.', true); }
+};
+
 // ------------------------------------------------------------------ misc ui
 $('band').oninput = () => ($('band-out').value = `${Number($('band').value).toFixed(1)}%`);
 function status(text, error = false) {
@@ -208,6 +225,7 @@ async function go(e) {
   const btn = $('go');
   btn.disabled = true;
   btn.classList.add('busy');
+  document.title = 'Working… · Protected Edits';
   const start = performance.now();
   const engine = $('model').selectedOptions[0].text;
   const tick = setInterval(() => {
@@ -227,6 +245,7 @@ async function go(e) {
     clearInterval(tick);
     btn.disabled = false;
     btn.classList.remove('busy');
+    document.title = 'Protected Edits';
   }
 }
 $('form').addEventListener('submit', go);

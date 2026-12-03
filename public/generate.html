@@ -153,6 +153,20 @@ td.good{color:var(--accent);font-weight:600}
 .legend{display:flex;gap:16px;flex-wrap:wrap;padding:14px 18px;align-items:center}
 .legend span{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--muted)}
 .swatch{width:26px;height:14px;border-radius:4px}
+.fig{margin:12px 0 0;padding:14px 10px;background:var(--panel-2);border:1px solid var(--line);
+  border-radius:10px;display:grid;place-items:center}
+.fig svg{max-width:100%;height:auto;display:block}
+.fig text{font:600 10.5px var(--font);fill:var(--muted)}
+.fig .lbl{font:700 11px var(--head);fill:var(--ink)}
+.ghost{border:1px solid var(--line);background:var(--panel);border-radius:9px;padding:8px 12px;
+  cursor:pointer;font-weight:600;color:var(--muted)}
+.ghost:hover{border-color:var(--accent);color:var(--ink)}
+footer{border-top:1px solid var(--line);margin-top:34px;padding:18px clamp(16px,3vw,28px);
+  display:flex;gap:18px;flex-wrap:wrap;align-items:center;color:var(--muted);font-size:12.5px}
+footer .brandline{font:600 13px var(--head);color:var(--ink)}
+footer a{color:var(--accent);text-decoration:none;font-weight:600}
+footer a:hover{text-decoration:underline}
+footer .spacer{flex:1}
 [hidden]{display:none!important}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 </style>
@@ -180,6 +194,8 @@ td.good{color:var(--accent);font-weight:600}
           <img id="scene-preview" alt="">
           <div class="txt"><b>Choose the photograph</b><span>drop it here · JPEG, PNG, HEIC · up to 40&nbsp;MP</span></div>
         </label>
+        <div class="row"><button type="button" class="ghost" id="sample">Try the sample pair</button>
+          <span class="note">Kitty Hawk, 1903 + the traveler</span></div>
       </div>
 
       <div class="step"><h3><b>2</b>What should change?</h3>
@@ -285,46 +301,170 @@ td.good{color:var(--accent);font-weight:600}
         <p>Your instruction plus a reduced copy of the photograph (and the visitor, if you’re adding
         one) go to the editor you chose — gpt-image, FLUX.1 Kontext or Qwen-Image-Edit. It returns a
         beautiful picture that has, in truth, redrawn <b>everything</b>: on a real group photo the
-        original faces came back at ArcFace 0.43 — visibly not the same people.</p></div></div>
+        original faces came back at ArcFace 0.43 — visibly not the same people.</p>
+        <figure class="fig"><svg width="470" height="118" viewBox="0 0 470 118" role="img" aria-label="photo and prompt go into the model, a repainted photo comes out">
+          <rect x="8" y="14" width="112" height="78" rx="6" fill="none" stroke="var(--accent)" stroke-width="2"/>
+          <circle cx="42" cy="44" r="9" fill="none" stroke="var(--ink)" stroke-width="2"/><path d="M30 76c0-10 24-10 24 0" fill="none" stroke="var(--ink)" stroke-width="2"/>
+          <circle cx="82" cy="48" r="9" fill="none" stroke="var(--ink)" stroke-width="2"/><path d="M70 80c0-10 24-10 24 0" fill="none" stroke="var(--ink)" stroke-width="2"/>
+          <text x="64" y="108" text-anchor="middle">your photo</text>
+          <rect x="132" y="38" width="64" height="22" rx="11" fill="var(--accent-soft)" stroke="var(--accent)"/>
+          <text class="lbl" x="164" y="53" text-anchor="middle">“prompt”</text>
+          <path d="M200 50h26m0 0-7-6m7 6-7 6" stroke="var(--muted)" stroke-width="2" fill="none"/>
+          <rect x="232" y="26" width="86" height="48" rx="10" fill="var(--panel)" stroke="var(--line)"/>
+          <text class="lbl" x="275" y="47" text-anchor="middle">image</text><text class="lbl" x="275" y="62" text-anchor="middle">model</text>
+          <path d="M322 50h26m0 0-7-6m7 6-7 6" stroke="var(--muted)" stroke-width="2" fill="none"/>
+          <rect x="352" y="14" width="112" height="78" rx="6" fill="none" stroke="var(--band)" stroke-width="2"/>
+          <circle cx="388" cy="45" r="9" fill="none" stroke="var(--band)" stroke-width="2" stroke-dasharray="3 3"/><path d="M376 77c0-10 24-10 24 0" fill="none" stroke="var(--band)" stroke-width="2"/>
+          <circle cx="427" cy="49" r="9" fill="none" stroke="var(--band)" stroke-width="2" stroke-dasharray="3 3"/><path d="M415 81c0-10 24-10 24 0" fill="none" stroke="var(--band)" stroke-width="2"/>
+          <text x="408" y="108" text-anchor="middle">repainted — everyone drifted</text>
+        </svg></figure></div></div>
       <div class="card hstep"><div class="n">2</div><div>
         <h3>The edit is pinned back onto the original</h3>
         <p>Models shift, scale and crop a little. SIFT features and a RANSAC homography warp the
         generated picture onto the original to about a pixel, so “the same spot” means the same spot.
-        Anywhere the warp has no real data, the original shows instead of smeared border pixels.</p></div></div>
+        Anywhere the warp has no real data, the original shows instead of smeared border pixels.</p>
+        <figure class="fig"><svg width="470" height="112" viewBox="0 0 470 112" role="img" aria-label="the offset generated frame is warped until it sits exactly on the original">
+          <rect x="14" y="18" width="130" height="74" rx="6" fill="none" stroke="var(--accent)" stroke-width="2"/>
+          <rect x="26" y="8" width="130" height="74" rx="6" fill="none" stroke="var(--band)" stroke-width="2" stroke-dasharray="5 4"/>
+          <path d="M150 56c22-18 40-18 58-8" stroke="var(--muted)" stroke-width="2" fill="none" marker-end="none"/>
+          <path d="M208 48l-9-1m9 1-4 8" stroke="var(--muted)" stroke-width="2" fill="none"/>
+          <text x="180" y="30" text-anchor="middle">SIFT matches</text>
+          <text x="180" y="98" text-anchor="middle">RANSAC votes</text>
+          <rect x="226" y="40" width="112" height="24" rx="12" fill="var(--panel)" stroke="var(--line)"/>
+          <text class="lbl" x="282" y="56" text-anchor="middle">shift 2.3 px · ×1.0044</text>
+          <path d="M344 52h22m0 0-7-6m7 6-7 6" stroke="var(--muted)" stroke-width="2" fill="none"/>
+          <rect x="374" y="18" width="80" height="74" rx="6" fill="none" stroke="var(--accent)" stroke-width="2.5"/>
+          <rect x="374" y="18" width="80" height="74" rx="6" fill="none" stroke="var(--band)" stroke-width="1.5" stroke-dasharray="5 4"/>
+          <text x="414" y="104" text-anchor="middle">pinned, to ~1 px</text>
+        </svg></figure></div></div>
       <div class="card hstep"><div class="n">3</div><div>
         <h3>Everyone is found</h3>
         <p>A panoptic segmenter (DETR) outlines every person in both pictures. When you add someone,
         the <b>visitor</b> is the generated person who matches nobody original — or, if the model
-        rearranged the group, the one whose face best matches the visitor photo (ArcFace).</p></div></div>
+        rearranged the group, the one whose face best matches the visitor photo (ArcFace).</p>
+        <figure class="fig"><svg width="420" height="116" viewBox="0 0 420 116" role="img" aria-label="every person outlined; the one matching nobody original is the visitor">
+          <rect x="10" y="12" width="400" height="86" rx="8" fill="none" stroke="var(--line)" stroke-width="2"/>
+          <g fill="none" stroke="var(--accent)" stroke-width="2.5">
+            <circle cx="80" cy="42" r="11"/><path d="M60 92c0-20 40-20 40 0"/>
+            <circle cx="170" cy="46" r="11"/><path d="M150 96c0-20 40-20 40 0"/>
+            <circle cx="255" cy="44" r="11"/><path d="M235 94c0-20 40-20 40 0"/>
+          </g>
+          <g fill="none" stroke="var(--band)" stroke-width="2.5" stroke-dasharray="5 4">
+            <circle cx="345" cy="46" r="11"/><path d="M325 96c0-20 40-20 40 0"/>
+          </g>
+          <rect x="327" y="10" width="42" height="16" rx="8" fill="var(--band)"/>
+          <text x="348" y="22" text-anchor="middle" style="fill:#fff;font-weight:700">new</text>
+          <text x="168" y="111" text-anchor="middle">matches someone original</text>
+          <text x="357" y="111" text-anchor="middle">matches nobody → visitor</text>
+        </svg></figure></div></div>
       <div class="card hstep"><div class="n">4</div><div>
         <h3>The AI keeps only its assignment</h3>
         <p><b>Adding a person:</b> only the visitor and a thin blending band around them are kept from
         the model; every other pixel is the original, bit for bit. <b>Restyling the scene:</b> the
         inverse — the edit is kept everywhere, and every original person is written back over it.</p>
-        <p class="fine">The band is pyramid-blended and tone-matched; its width is the Advanced slider.</p></div></div>
+        <p class="fine">The band is pyramid-blended and tone-matched; its width is the Advanced slider.</p>
+        <figure class="fig"><svg width="470" height="138" viewBox="0 0 470 138" role="img" aria-label="adding a person keeps an original canvas with one AI patch; restyling keeps the AI canvas with original people patches">
+          <rect x="14" y="22" width="190" height="88" rx="7" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="2"/>
+          <g>
+            <circle cx="162" cy="52" r="10" fill="var(--band)" opacity=".9"/>
+            <path d="M144 106c0-22 36-22 36 0z" fill="var(--band)" opacity=".9"/>
+            <circle cx="162" cy="76" r="33" fill="none" stroke="var(--band)" stroke-width="5" opacity=".35"/>
+          </g>
+          <text class="lbl" x="109" y="16" text-anchor="middle">Add a person</text>
+          <text x="80" y="70" text-anchor="middle">original, bit for bit</text>
+          <text x="109" y="126" text-anchor="middle">only the visitor + band from the AI</text>
+          <rect x="266" y="22" width="190" height="88" rx="7" fill="color-mix(in srgb,var(--band) 18%, transparent)" stroke="var(--band)" stroke-width="2"/>
+          <g fill="var(--accent)">
+            <circle cx="316" cy="52" r="10"/><path d="M298 106c0-22 36-22 36 0z"/>
+            <circle cx="372" cy="54" r="10"/><path d="M354 108c0-22 36-22 36 0z"/>
+          </g>
+          <text class="lbl" x="361" y="16" text-anchor="middle">Restyle the scene</text>
+          <text x="424" y="60" text-anchor="middle">the edit,</text>
+          <text x="424" y="74" text-anchor="middle">kept</text>
+          <text x="361" y="126" text-anchor="middle">every real person written back</text>
+        </svg></figure></div></div>
       <div class="card hstep"><div class="n">5</div><div>
         <h3>Guards against the classic artefacts</h3>
         <p>The visitor’s body is kept <b>opaque</b> — segmentation holes are filled so an original
         shoe can’t ghost through a trouser leg. The optional <b>real-face paste</b> stops at the inner
         face, trims anything inside the oval that isn’t the visitor’s skin (hair, backdrop, stickers),
-        and lets the scene relight the face without re-tinting it.</p></div></div>
+        and lets the scene relight the face without re-tinting it.</p>
+        <figure class="fig"><svg width="470" height="120" viewBox="0 0 470 120" role="img" aria-label="segmentation holes are filled so nothing shows through; the face paste keeps only verified skin">
+          <path d="M60 24c22 0 24 18 24 34 0 22-6 44-10 52h-28c-4-8-10-30-10-52 0-16 2-34 24-34z" fill="var(--band)" opacity=".85"/>
+          <circle cx="52" cy="66" r="9" fill="var(--paper)"/>
+          <path d="M44 61l16 10m0-10-16 10" stroke="var(--danger)" stroke-width="2.5"/>
+          <text x="60" y="114" text-anchor="middle">hole → shoe ghosts through</text>
+          <path d="M118 62h24m0 0-7-6m7 6-7 6" stroke="var(--muted)" stroke-width="2" fill="none"/>
+          <path d="M196 24c22 0 24 18 24 34 0 22-6 44-10 52h-28c-4-8-10-30-10-52 0-16 2-34 24-34z" fill="var(--band)"/>
+          <text x="196" y="114" text-anchor="middle">filled: opaque body</text>
+          <ellipse cx="366" cy="60" rx="58" ry="46" fill="none" stroke="var(--line)" stroke-width="2"/>
+          <ellipse cx="366" cy="64" rx="34" ry="30" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="2.5"/>
+          <path d="M320 28c10-12 32-18 46-18" stroke="var(--band)" stroke-width="5" fill="none" stroke-linecap="round" stroke-dasharray="2 7"/>
+          <path d="M408 34l12-12m0 12-12-12" stroke="var(--danger)" stroke-width="2.5"/>
+          <text x="366" y="114" text-anchor="middle">only verified skin is pasted</text>
+        </svg></figure></div></div>
       <div class="card hstep"><div class="n">6</div><div>
         <h3>Optional: grade the people into the new look</h3>
         <p>After a relight, bit-exact people would glow noon-white in a golden world. Grading fits a
         per-channel histogram map from each person’s original pixels to the model’s rendering of
         them — they take the new colour while keeping their own geometry and texture. Measured on a
-        real photo: identity stayed at ArcFace 0.98–0.99.</p></div></div>
+        real photo: identity stayed at ArcFace 0.98–0.99.</p>
+        <figure class="fig"><svg width="470" height="118" viewBox="0 0 470 118" role="img" aria-label="a quantile map carries each person's colours into the edit's colours">
+          <g fill="var(--muted)" opacity=".85">
+            <rect x="26" y="58" width="12" height="30"/><rect x="42" y="42" width="12" height="46"/>
+            <rect x="58" y="30" width="12" height="58"/><rect x="74" y="50" width="12" height="38"/>
+            <rect x="90" y="66" width="12" height="22"/>
+          </g>
+          <text x="64" y="104" text-anchor="middle">their colours, as shot</text>
+          <path d="M126 60c30-26 60-26 86-8" stroke="var(--accent)" stroke-width="2.5" fill="none"/>
+          <path d="M212 52l-9-2m9 2-5 8" stroke="var(--accent)" stroke-width="2.5" fill="none"/>
+          <text class="lbl" x="170" y="28" text-anchor="middle">quantile map</text>
+          <g fill="var(--band)" opacity=".9">
+            <rect x="236" y="50" width="12" height="38"/><rect x="252" y="34" width="12" height="54"/>
+            <rect x="268" y="44" width="12" height="44"/><rect x="284" y="58" width="12" height="30"/>
+            <rect x="300" y="70" width="12" height="18"/>
+          </g>
+          <text x="274" y="104" text-anchor="middle">the edit’s colours</text>
+          <circle cx="398" cy="46" r="13" fill="var(--band)"/>
+          <path d="M374 106c0-28 48-28 48 0z" fill="var(--band)"/>
+          <path d="M374 106c0-28 48-28 48 0z" fill="var(--accent)" opacity=".45"/>
+          <text x="398" y="116" text-anchor="middle">same person, new light</text>
+        </svg></figure></div></div>
       <div class="card hstep"><div class="n">7</div><div>
         <h3>You get the receipts</h3>
         <p>For every original person: ArcFace identity similarity (1.00 = untouched) and pixel
         difference, for the AI’s raw version and for the protected one, plus the exact fraction of
         the picture taken from the model and an outline of where. Download it all as JSON.</p>
         <p class="fine">Face models are InsightFace SCRFD + ArcFace — licensed for non-commercial
-        research. Everything runs locally except the one generation call.</p></div></div>
+        research. Everything runs locally except the one generation call.</p>
+        <figure class="fig"><svg width="430" height="128" viewBox="0 0 430 128" role="img" aria-label="a receipt listing identity 1.00 for each person, stamped verified">
+          <rect x="24" y="10" width="250" height="108" rx="8" fill="var(--panel)" stroke="var(--line)" stroke-width="2"/>
+          <text class="lbl" x="40" y="34">RECEIPTS</text>
+          <g>
+            <text x="40" y="58">Person 1</text><text class="lbl" x="200" y="58" style="fill:var(--accent)">1.000 ✓</text>
+            <text x="40" y="78">Person 2</text><text class="lbl" x="200" y="78" style="fill:var(--accent)">1.000 ✓</text>
+            <text x="40" y="98">Person 3</text><text class="lbl" x="200" y="98" style="fill:var(--accent)">1.000 ✓</text>
+          </g>
+          <g transform="rotate(-14 352 64)">
+            <circle cx="352" cy="64" r="40" fill="none" stroke="var(--accent)" stroke-width="3"/>
+            <circle cx="352" cy="64" r="32" fill="none" stroke="var(--accent)" stroke-width="1.5"/>
+            <text class="lbl" x="352" y="60" text-anchor="middle" style="fill:var(--accent)">PEOPLE</text>
+            <text class="lbl" x="352" y="74" text-anchor="middle" style="fill:var(--accent)">VERIFIED</text>
+          </g>
+        </svg></figure></div></div>
     </div>
   </div>
 </section>
 </main>
+
+<footer>
+  <span class="brandline">Protected Edits</span>
+  <span>part of <a href="/">Step Into the Photo</a></span>
+  <span class="spacer"></span>
+  <span>runs locally · one generation call per edit</span>
+  <span>face models: InsightFace, research use</span>
+  <a href="notes.html">field notes</a>
+</footer>
 
 <script src="generate.js"></script>
 </body>
