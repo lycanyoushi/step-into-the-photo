@@ -259,21 +259,24 @@ footer .spacer{flex:1}
       <div id="results" hidden>
         <div class="card" style="padding:14px;display:grid;gap:12px">
           <div class="layerbar" id="layerbar">
-            <button class="lay" data-layer="protected" aria-pressed="true">Protected</button>
-            <button class="lay" data-layer="generative" aria-pressed="false">AI’s raw version</button>
-            <button class="lay" data-layer="region" aria-pressed="false">What the AI touched</button>
+            <span class="note">Show:</span>
+            <button class="lay" data-layer="protected" aria-pressed="true" title="The final picture — the edit, with every real person restored">Result</button>
+            <button class="lay" data-layer="generative" aria-pressed="false" title="What the AI drew before the people were restored">AI draft</button>
+            <button class="lay" data-layer="region" aria-pressed="false" title="The result, with the swapped-in areas outlined">Changed areas</button>
             <span class="spacer"></span>
-            <a id="dl-protected" download="protected.png">Download protected</a>
-            <a id="dl-generative" download="generated.png">AI version</a>
+            <a id="dl-protected" download="result.png">Download result</a>
+            <a id="dl-generative" download="ai-draft.png">AI draft</a>
             <a id="dl-metrics" download="receipts.json">Receipts JSON</a>
           </div>
           <div class="compare" id="compare">
             <img id="img-base" alt="original photograph">
             <div class="top"><img id="img-top" alt="edited photograph"></div>
             <div class="handle" id="handle"><div class="knob">⇆</div></div>
-            <span class="tag l">Original</span><span class="tag r" id="tag-right">Protected</span>
-            <input type="range" id="slider" min="0" max="100" value="50" aria-label="compare original and edited">
+            <span class="tag l">Your photo</span><span class="tag r" id="tag-right">Result</span>
+            <input type="range" id="slider" min="0" max="100" value="50" aria-label="compare your photo with the result">
           </div>
+          <p class="note" style="margin:0">Drag the white handle: left of it is your original photo,
+          right of it is the <b id="cap-layer">result</b>. Pull it all the way left to see the whole result.</p>
         </div>
 
         <div class="card receipts">

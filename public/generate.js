@@ -112,8 +112,9 @@ function showLayer(name) {
     ? (last.images.protected_face || last.images.protected)
     : last.images[name];
   $('img-top').src = src;
-  $('tag-right').textContent =
-    { protected: 'Protected', generative: 'AI raw', region: 'AI’s region' }[name];
+  const label = { protected: 'Result', generative: 'AI draft', region: 'Changed areas' }[name];
+  $('tag-right').textContent = label;
+  $('cap-layer').textContent = label.toLowerCase();
 }
 for (const b of document.querySelectorAll('.lay')) b.onclick = () => showLayer(b.dataset.layer);
 
