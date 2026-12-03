@@ -1,0 +1,10 @@
+Sample visitor portraits (public domain)
+
+lincoln.jpg  Abraham Lincoln, Alexander Gardner, February 1865 (O-77). Public domain.
+earhart.jpg  Amelia Earhart, NASA GPN-2002-000211. Public domain.
+twain.jpg    Mark Twain, A. F. Bradley, 1907. Public domain.
+hopper.jpg   Grace Hopper, James S. Davis, U.S. Navy, 1984. Public domain (copy of scene-bank/grace-hopper.jpg).
+einstein.jpg Albert Einstein, Oren Jack Turner, 1947. Public domain.
+tesla.jpg    Nikola Tesla, Napoleon Sarony, circa 1890. Public domain.
+curie.jpg    Marie Curie, circa 1920s. Public domain.
+armstrong.jpg Neil Armstrong, NASA, 1969. Public domain.

@@ -83,6 +83,13 @@ for (const b of document.querySelectorAll('[data-sample-scene]'))
       status(`Photograph loaded: ${b.textContent}.`);
     } catch (e) { status(e.message, true); }
   };
+for (const b of document.querySelectorAll('[data-sample-visitor]'))
+  b.onclick = async () => {
+    try {
+      await loadSample('visitor', b.dataset.sampleVisitor, 'drop-visitor', 'visitor-preview');
+      status(`Visitor loaded: ${b.textContent}.`);
+    } catch (e) { status(e.message, true); }
+  };
 // The group-photo sample is local-only (never in the repo): show its chip only if present.
 fetch('samples/group.jpg', { method: 'HEAD' })
   .then((r) => { if (r.ok) $('chip-group').hidden = false; })
