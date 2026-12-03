@@ -105,8 +105,10 @@ const fmt = (v, d = 2) => (v === null || v === undefined ? '–' : typeof v === 
 
 // ------------------------------------------------------------------ compare slider
 function setSlider(pct) {
+  // The top layer is the result; clip it from the LEFT so it occupies the right
+  // side of the divider — the side its label names.
   const c = $('compare');
-  c.querySelector('.top').style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
+  c.querySelector('.top').style.clipPath = `inset(0 0 0 ${pct}%)`;
   $('handle').style.left = `calc(${pct}% - 1px)`;
 }
 $('slider').oninput = (e) => setSlider(Number(e.target.value));
@@ -245,8 +247,8 @@ function showFace(i) {
   const fc = $('triptych').querySelector('.fcompare');
   const top = fc.querySelector('.top');
   const handle = fc.querySelector('.handle');
-  const set = (pct) => {
-    top.style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
+  const set = (pct) => {  // top = Result, kept on the right of the divider
+    top.style.clipPath = `inset(0 0 0 ${pct}%)`;
     handle.style.left = `calc(${pct}% - 1px)`;
   };
   fc.querySelector('input').oninput = (e) => set(Number(e.target.value));
