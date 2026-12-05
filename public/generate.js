@@ -121,7 +121,8 @@ function showLayer(name) {
     ? (last.images.protected_face || last.images.protected)
     : last.images[name];
   $('img-top').src = src;
-  const label = { protected: 'Result', generative: 'AI draft', region: 'Changed areas' }[name];
+  const label = { protected: 'Result', generative: 'AI draft', region: 'Changed areas',
+                  background: 'Background change' }[name];
   $('tag-right').textContent = label;
   $('cap-layer').textContent = label.toLowerCase();
 }
@@ -137,6 +138,7 @@ function render(body) {
   $('empty').hidden = true;
   $('results').hidden = false;
   $('img-base').src = body.images.original;
+  document.querySelector('.lay[data-layer="background"]').hidden = !body.images.background;
   showLayer('protected');
   setSlider(50);
   $('slider').value = 50;
@@ -179,7 +181,9 @@ function render(body) {
       line = 'No new person was found in the generated picture, so nothing was taken from it.';
     } else if (s.faces) {
       const lost = s.faces_lost_by_generative ? `, and lost ${s.faces_lost_by_generative} of them entirely` : '';
-      line = `The AI moved the original faces to an average identity of ${fmt(s.mean_arcface_generative)}${lost}; protected, they stay at ${fmt(s.mean_arcface_protected)}.`;
+      line = m.mode === 'faces'
+        ? `The AI redrew the original faces to an average identity of ${fmt(s.mean_arcface_generative)}${lost}; with their real faces put back, ${fmt(s.mean_arcface_protected)}.`
+        : `The AI moved the original faces to an average identity of ${fmt(s.mean_arcface_generative)}${lost}; protected, they stay at ${fmt(s.mean_arcface_protected)}.`;
       const vf = m.visitor_face;
       if (vf?.pasted && vf.arcface_after !== null)
         line += ` The visitor, with their own face pasted back: ${fmt(vf.arcface_after)} resemblance to their photo.`;
@@ -190,12 +194,21 @@ function render(body) {
     } else {
       line = `The original people changed by ${fmt(s.mean_pixel_mad_generative, 1)} levels in the AI's picture and ${fmt(s.mean_pixel_mad_protected, 1)} protected; no face was large enough to measure identity.`;
     }
-    $('headline').textContent = line;
+    const bg = m.background?.generative ? m.background : null;
     $('kpis').innerHTML =
       kpi(`${(100 * m.changed_area_fraction).toFixed(1)}%`, 'of the picture came from the AI') +
       (s.faces ? kpi(fmt(s.mean_arcface_generative), 'identity, AI raw') +
                  kpi(fmt(s.mean_arcface_protected), 'identity, protected') : '') +
-      kpi(`${m.band_px}px`, 'blending band');
+      (m.mode === 'faces' ? kpi(`${s.faces_pasted ?? 0}`, 'real faces put back')
+                          : kpi(`${m.band_px}px`, 'blending band')) +
+      (bg ? kpi(fmt(bg.generative.ssim, 3), 'background similarity, AI raw') +
+            kpi(fmt(bg.protected.ssim, 3), `background similarity, ${m.background.restored ? 'restored' : 'kept'}`) +
+            kpi(`${(100 * bg.generative.content_changed_fraction).toFixed(1)}%`, 'of the background redrawn by the AI')
+          : '');
+    if (bg) line += ` Background: the AI shifted its colours by ${fmt(bg.generative.delta_e, 1)} ΔE on average and redrew ` +
+      `${(100 * bg.generative.content_changed_fraction).toFixed(1)}% of it` +
+      (m.background.restored ? `; the original background is back (similarity ${fmt(bg.protected.ssim, 3)}).` : '; kept as the AI drew it.');
+    $('headline').textContent = line;
     const rows = (m.original_people || []).map((p) =>
       `<tr><td>Person ${p.person}${p.face_covered ? ' (face behind visitor)' : ''}</td>
        <td>${p.face_px ?? '–'}</td>
@@ -278,6 +291,8 @@ async function go(e) {
   else {
     form.append('band', String(Number($('band').value) / 100));
     form.append('visitor_face', $('visitor-face').checked ? '1' : '0');
+    form.append('keep', $('faces-only').checked ? 'faces' : 'people');
+    form.append('background', $('keep-background').checked ? '1' : '0');
   }
 
   const btn = $('go');
@@ -315,10 +330,11 @@ async function start() {
     const s = await (await fetch('/api/status')).json();
     const notes = [];
     if (!s.protect) notes.push('Protection models are missing: run python -m server.weights --model protect.');
-    if (!s.generative_api) notes.push('No FAL_KEY or OPENAI_API_KEY on the server: only “a picture you already generated” works.');
+    if (!s.generative_api && !s.gemini_api)
+      notes.push('No FAL_KEY, OPENAI_API_KEY or GEMINI_API_KEY on the server: only “a picture you already generated” works.');
     if (notes.length) status(notes.join(' '), true);
     $('engine-chip').hidden = false;
-    $('engine-name').textContent = s.generative_api ? 'ready' : 'key missing';
+    $('engine-name').textContent = s.generative_api || s.gemini_api ? 'ready' : 'key missing';
   } catch { /* status chip stays hidden */ }
   await loadHandoff();
 }

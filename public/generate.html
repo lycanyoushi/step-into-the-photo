@@ -240,6 +240,10 @@ footer .spacer{flex:1}
           <button type="button" class="ghost" data-sample-visitor="samples/visitors/twain.jpg">Mark Twain</button>
           <button type="button" class="ghost" data-sample-visitor="samples/visitors/armstrong.jpg">Armstrong</button>
         </div>
+        <label class="switch" data-mode="visitor"><input type="checkbox" id="faces-only" checked>
+          <div><b>Restore faces only</b><span>keep the AI’s whole picture, put every real face back · off: keep whole original people, take only the visitor from the AI</span></div></label>
+        <label class="switch" data-mode="visitor"><input type="checkbox" id="keep-background" checked>
+          <div><b>Keep the original background</b><span>with faces only: put your real background back around the people, and match everyone to its light · off: keep the AI’s background (its change is measured either way)</span></div></label>
         <label class="switch" data-mode="visitor"><input type="checkbox" id="visitor-face" checked>
           <div><b>Use their real face</b><span>paste the visitor’s own face over the AI’s version</span></div></label>
         <label class="switch" data-mode="scene" hidden><input type="checkbox" id="grade" checked>
@@ -252,15 +256,17 @@ footer .spacer{flex:1}
           <option value="openai">gpt-image (OpenAI)</option>
           <option value="kontext">FLUX.1 Kontext [max] (fal.ai)</option>
           <option value="qwen">Qwen-Image-Edit (fal.ai)</option>
+          <option value="gemini">Gemini Nano Banana 2 (Google)</option>
         </select>
+        <p class="note">…or skip the model and bring your own result:</p>
+        <label class="drop" id="drop-generated">
+          <input type="file" id="generated-file" accept="image/*" aria-label="already generated picture">
+          <img id="generated-preview" alt="">
+          <div class="txt"><b>Use a picture you already generated</b><span>e.g. from the Gemini app — no API key needed</span></div>
+        </label>
         <details class="adv"><summary>Advanced</summary><div class="inner">
           <label>Band around the visitor: <output id="band-out">1.2%</output> of the diagonal
             <input type="range" id="band" min="0" max="4" step="0.2" value="1.2"></label>
-          <label class="drop" id="drop-generated">
-            <input type="file" id="generated-file" accept="image/*" aria-label="already generated picture">
-            <img id="generated-preview" alt="">
-            <div class="txt"><b>Use a picture you already generated</b><span>e.g. from Gemini — skips the API</span></div>
-          </label>
         </div></details>
       </div>
 
@@ -285,6 +291,7 @@ footer .spacer{flex:1}
             <button class="lay" data-layer="protected" aria-pressed="true" title="The final picture — the edit, with every real person restored">Result</button>
             <button class="lay" data-layer="generative" aria-pressed="false" title="What the AI drew before the people were restored">AI draft</button>
             <button class="lay" data-layer="region" aria-pressed="false" title="The result, with the swapped-in areas outlined">Changed areas</button>
+            <button class="lay" data-layer="background" aria-pressed="false" hidden title="How much the AI changed the background, after taking out its overall colour grade: dark = same, bright = redrawn; people are hatched">Background change</button>
             <span class="spacer"></span>
             <a id="dl-protected" download="result.png">Download result</a>
             <a id="dl-generative" download="ai-draft.png">AI draft</a>

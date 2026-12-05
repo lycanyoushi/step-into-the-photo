@@ -106,7 +106,8 @@ def create_app(selection="auto", removal="auto"):
         return jsonify(**photo.status(), depth=depth.available, placement=placement.available,
                        harmonize=harmonizer.available,
                        heif=register_heif_opener is not None,
-                       protect=protection.available(), generative_api=generative_api.available())
+                       protect=protection.available(), generative_api=generative_api.available(),
+                       gemini_api=generative_api.gemini_available())
 
     @app.post("/api/placement-targets")
     def placement_targets():
@@ -229,11 +230,19 @@ def create_app(selection="auto", removal="auto"):
                 generated, info = generative_api.generate(scene, visitor, request.form.get("prompt", ""), model)
             except RuntimeError as exc:
                 return jsonify(error=str(exc)), 502
+        # keep=faces (default): keep the AI's whole picture and restore every face.
+        # keep=people: keep only the visitor from the AI and every original person whole.
+        keep = request.form.get("keep", "faces")
+        own_face = visitor is not None and request.form.get("visitor_face", "1") != "0"
         try:
-            result = protection.protect(scene, generated, visitor, band=band)
-            # Paste the visitor's own face onto the protected composite.
-            if visitor is not None and request.form.get("visitor_face", "1") != "0":
-                protection.add_visitor_face(result, visitor)
+            if keep == "faces":
+                result = protection.protect_faces(scene, generated, visitor if own_face else None,
+                                                  background=request.form.get("background", "1") != "0")
+            else:
+                result = protection.protect(scene, generated, visitor, band=band)
+                # Paste the visitor's own face onto the protected composite.
+                if own_face:
+                    protection.add_visitor_face(result, visitor)
         except FileNotFoundError as exc:
             return jsonify(error=str(exc)), 503
         strip = protection.face_strip(result)
@@ -254,9 +263,12 @@ def create_app(selection="auto", removal="auto"):
                 "protected": encode(result.protected, "PNG"),
                 "protected_face": encode(pasted, "PNG") if pasted is not None else None,
                 "region": encode(protection.overlay(result)),
+                "background": (encode(result.faces["background_heat"])
+                               if result.faces.get("background_heat") is not None else None),
                 "faces": encode(strip) if strip is not None else None,
-                "people_faces": face_triptychs(result.original, result.generated,
-                                               final, result.originals, encode),
+                "people_faces": ([{**c, **{k: encode(c[k]) for k in ("original", "generative", "protected")}}
+                                  for c in result.faces["crops"]] if "crops" in result.faces else
+                                 face_triptychs(result.original, result.generated, final, result.originals, encode)),
             },
         )
 

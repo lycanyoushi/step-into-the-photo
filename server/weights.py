@@ -19,6 +19,7 @@ HARMONIZER = "pctnet_vit.pth"
 PEOPLE = "detr_resnet50_panoptic.onnx"
 FACE_DETECT = "scrfd_det_10g.onnx"
 FACE_ID = "arcface_w600k_r50.onnx"
+FACE_LANDMARKS = "insightface_2d106det.onnx"
 INSIGHTFACE_URL = ("https://huggingface.co/public-data/insightface/resolve/"
                    "33c1063c49c785b7652d3fd529f86fa4f149392b/models/buffalo_l/")
 GROUNDING_URL = ("https://huggingface.co/onnx-community/grounding-dino-tiny-ONNX/resolve/"
@@ -33,6 +34,10 @@ MODELS = {
     FACE_DETECT: (
         INSIGHTFACE_URL + "det_10g.onnx",
         "5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91",
+    ),
+    FACE_LANDMARKS: (
+        INSIGHTFACE_URL + "2d106det.onnx",
+        "f001b856447c413801ef5c42091ed0cd516fcd21f2d6b79635b1e733a7109dbf",
     ),
     FACE_ID: (
         INSIGHTFACE_URL + "w600k_r50.onnx",
@@ -119,6 +124,7 @@ if __name__ == "__main__":
         install(PEOPLE)
         install(FACE_DETECT)
         install(FACE_ID)
+        install(FACE_LANDMARKS)
     if choice in {"placement", "all"}:
         install(GROUNDING)
         install(GROUNDING_TOKENIZER)
