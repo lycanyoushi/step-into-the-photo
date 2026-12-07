@@ -544,6 +544,50 @@ dialog::backdrop {
   touch-action: none;
   cursor: crosshair;
 }
+/* The outline editor's stage is a viewport rather than a frame around the
+   picture, because it can be zoomed past the size it fits at. A fixed height
+   keeps the dialog from resizing under the cursor while zooming, auto margins
+   centre the picture while it is smaller than the viewport, and `overflow:
+   auto` leaves the rest reachable once it is not. */
+#mask-stage {
+  height: 51vh;
+  min-height: 220px;
+  overflow: auto;
+  align-items: stretch;
+  justify-content: flex-start;
+  /* Windows draws its scrollbars as an overlay that stays hidden until it is
+     used, and here they would be the only sign that there is more picture to
+     reach. Both of these ask for an ordinary scrollbar instead; neither is
+     honoured on every platform, which is why the editor also says out loud
+     that the view can be moved, and why the middle button drags it. */
+  scrollbar-width: thin;
+  scrollbar-color: #76855f #2b3027;
+}
+#mask-stage canvas {
+  max-width: none;
+  max-height: none;
+  margin: auto;
+}
+#mask-stage::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+#mask-stage::-webkit-scrollbar-track {
+  background: #2b3027;
+}
+#mask-stage::-webkit-scrollbar-thumb {
+  background: #76855f;
+  border-radius: 5px;
+  border: 2px solid #2b3027;
+}
+#mask-stage::-webkit-scrollbar-corner {
+  background: #2b3027;
+}
+/* Magnified past 1:1 the smoothing hides which pixel is which, which is the
+   one thing zooming in was for. */
+#mask-canvas.pixelated {
+  image-rendering: pixelated;
+}
 .checker {
   background-color: #cbd0c5;
   background-image: conic-gradient(#dbe0d6 25%, transparent 0 50%, #dbe0d6 0 75%, transparent 0);

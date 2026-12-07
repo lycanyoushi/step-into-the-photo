@@ -42,8 +42,11 @@ export function expandRemovalMask(mask, radius) {
 
 export function setupMaskEditor() {
   const dialog = $('mask-dialog'),
+    stage = $('mask-stage'),
     view = $('mask-canvas'),
     ctx = view.getContext('2d');
+  let zoom = 1,
+    pan = null;
   let frame,
     mask,
     tint,
@@ -71,6 +74,51 @@ export function setupMaskEditor() {
     c.fillRect(0, 0, out.width, out.height);
     return out;
   };
+  // Zoom changes what is displayed and nothing else. The mask is drawn at the
+  // photograph's own resolution, so a one-pixel brush is one photograph pixel
+  // however large it appears; what fails without zoom is aiming it, because a
+  // 1600-pixel photograph fits the dialog at about half size and the small
+  // brushes land under the cursor. `coords` divides the pointer's offset by
+  // the element's rendered width, so a click keeps landing on the pixel it
+  // appears to land on at any scale, and nothing downstream has to know.
+  const STAGE_HEIGHT = 0.51; // matches #mask-stage in studio.css
+  const MAX_ZOOM = 8;
+  function fitScale() {
+    // What the browser would have chosen for us: shrink to fit, never enlarge.
+    const room = Math.max(80, stage.clientWidth - 2),
+      height = Math.max(80, window.innerHeight * STAGE_HEIGHT - 2);
+    return Math.min(1, room / view.width, height / view.height);
+  }
+  function applyZoom(anchor = null) {
+    // Hold one point of the picture still across the change: the pointer when
+    // there is one, the middle of the viewport otherwise. Without this,
+    // zooming walks away from whatever you were working on.
+    const box = view.getBoundingClientRect(),
+      frameBox = stage.getBoundingClientRect(),
+      wide = view.offsetWidth || 1,
+      tall = view.offsetHeight || 1;
+    const fx = anchor ? (anchor.x - box.left) / wide : (stage.scrollLeft + stage.clientWidth / 2) / wide,
+      fy = anchor ? (anchor.y - box.top) / tall : (stage.scrollTop + stage.clientHeight / 2) / tall;
+    const holdX = anchor ? anchor.x - frameBox.left : stage.clientWidth / 2,
+      holdY = anchor ? anchor.y - frameBox.top : stage.clientHeight / 2;
+    const scale = fitScale() * zoom;
+    view.style.width = Math.round(view.width * scale) + 'px';
+    view.style.height = Math.round(view.height * scale) + 'px';
+    view.classList.toggle('pixelated', scale > 1.5);
+    // Clamped by the browser when the picture is smaller than the viewport.
+    stage.scrollLeft = fx * view.offsetWidth - holdX;
+    stage.scrollTop = fy * view.offsetHeight - holdY;
+    $('mask-zoom-out').value = zoom === 1 ? 'Fit' : String(Math.round(zoom * 100) / 100) + '×';
+    // Windows draws its scrollbars as an overlay that stays hidden until it is
+    // used, so being able to scroll is not visible. Say so instead.
+    $('mask-pan').hidden = zoom === 1;
+    if (tint) draw(false);
+  }
+  function setZoom(next, anchor = null) {
+    zoom = Math.max(1, Math.min(MAX_ZOOM, next));
+    $('mask-zoom').value = zoom;
+    applyZoom(anchor);
+  }
   function setTool(next) {
     tool = next;
     for (const btn of $('mask-tools').querySelectorAll('[data-tool]'))
@@ -79,8 +127,8 @@ export function setupMaskEditor() {
     $('mask-hint').textContent = {
       tap: 'Tap inside the subject. Extra taps refine the same outline.',
       exclude: 'Tap a neighboring area that should be excluded.',
-      paint: 'Paint over missing pixels. Brush size is measured in photo pixels.',
-      erase: 'Paint over pixels to remove them from the outline.',
+      paint: 'Paint over missing pixels. Brush size is in photo pixels — zoom in to aim a small one.',
+      erase: 'Paint over pixels to remove them from the outline. Zoom in to aim a small brush.',
       trace: 'Click around the silhouette, then choose Close trace to fill it.'
     }[tool];
   }
@@ -105,7 +153,10 @@ export function setupMaskEditor() {
       t.putImageData(data, 0, 0);
     }
     ctx.drawImage(tint, 0, 0);
-    const unit = Math.max(1, view.width / 500);
+    // Markers are drawn in the photograph's pixels, so dividing by the zoom
+    // keeps them the same size on screen. Without it they swell exactly when
+    // the fine work needs them out of the way.
+    const unit = Math.max(0.35, view.width / 500 / zoom);
     if (trace.length) {
       ctx.beginPath();
       ctx.moveTo(trace[0].x, trace[0].y);
@@ -188,8 +239,23 @@ export function setupMaskEditor() {
     previous = p;
     draw();
   }
+  // Chromium starts its own autoscroll on a middle press, which fights the
+  // drag below.
+  view.addEventListener('mousedown', (event) => {
+    if (event.button === 1) event.preventDefault();
+  });
   view.onpointerdown = async (event) => {
     if (pending) return;
+    // The middle button drags the picture about under the cursor, which is
+    // what a magnified view needs and what the left button cannot be, since
+    // it is drawing. Any other button would otherwise paint.
+    if (event.button === 1) {
+      event.preventDefault();
+      pan = { x: event.clientX, y: event.clientY, left: stage.scrollLeft, top: stage.scrollTop };
+      view.setPointerCapture(event.pointerId);
+      return;
+    }
+    if (event.button > 0) return;
     const p = coords(event, view);
     if (tool === 'trace') {
       trace.push(p);
@@ -236,9 +302,15 @@ export function setupMaskEditor() {
     }
   };
   view.onpointermove = (e) => {
+    if (pan) {
+      stage.scrollLeft = pan.left - (e.clientX - pan.x);
+      stage.scrollTop = pan.top - (e.clientY - pan.y);
+      return;
+    }
     if (drawing) brush(coords(e, view));
   };
   function endBrush() {
+    pan = null;
     if (drawing) {
       drawing = false;
       time();
@@ -248,6 +320,18 @@ export function setupMaskEditor() {
   }
   view.onpointerup = endBrush;
   view.onpointercancel = endBrush;
+  $('mask-zoom').oninput = (event) => setZoom(Number(event.target.value));
+  $('mask-zoom-reset').onclick = () => setZoom(1);
+  // Ctrl and the wheel is what every picture editor does, and the browser's
+  // own page zoom is not what is wanted over a canvas being drawn on.
+  stage.onwheel = (event) => {
+    if (!event.ctrlKey) return;
+    event.preventDefault();
+    setZoom(zoom * (event.deltaY < 0 ? 1.15 : 1 / 1.15), { x: event.clientX, y: event.clientY });
+  };
+  window.addEventListener('resize', () => {
+    if (dialog.open) applyZoom();
+  });
   $('removal-margin').oninput = (event) => {
     margin = Number(event.target.value);
     $('removal-margin-out').value = margin + ' px';
@@ -370,5 +454,9 @@ export function setupMaskEditor() {
     setTool(method || 'tap');
     draw();
     dialog.showModal();
+    // After showModal, so the stage has been laid out and has a width to fit
+    // the picture into.
+    zoom = 1;
+    setZoom(1);
   };
 }
