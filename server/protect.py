@@ -1721,7 +1721,7 @@ def protect_faces(original, generated, visitor=None, min_face=16, denoise=6, den
                 if v.embedding is not None:
                     entry["arcface_before"] = round(float(g.embedding @ v.embedding), 4)
                 if not visitor_face:
-                    entry["reason"] = "“Use their real face” is switched off"
+                    entry["reason"] = "“Use the added people’s real faces” is unticked"
                 else:
                     pasted, info = paste_face(out, visitor, v, g, dense=VISITOR_MESH)
                     if pasted is None:
@@ -1868,7 +1868,7 @@ def add_visitor_face(result, visitor, paste=True):
             if donor.embedding is not None and target.embedding is not None:
                 entry["arcface_before"] = round(float(donor.embedding @ target.embedding), 4)
             if not paste:
-                entry["reason"] = "“Use their real face” is switched off"
+                entry["reason"] = "“Use the added people’s real faces” is unticked"
             else:
                 pasted, info = paste_face(current, visitor, donor, target, dense=VISITOR_MESH)
                 if pasted is None:
