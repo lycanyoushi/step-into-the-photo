@@ -250,6 +250,10 @@ footer .spacer{flex:1}
           <button type="button" class="ghost" data-sample-visitor="samples/visitors/hopper.jpg">Adm. Hopper</button>
           <button type="button" class="ghost" data-sample-visitor="samples/visitors/armstrong.jpg">Armstrong</button>
         </div>
+        <label class="switch" data-mode="visitor"><input type="checkbox" id="faces-only" checked>
+          <div><b>Restore faces only</b><span>keep the AI’s whole picture, put every real face back · off: keep whole original people, take only the visitor from the AI</span></div></label>
+        <label class="switch" data-mode="visitor"><input type="checkbox" id="keep-background" checked>
+          <div><b>Keep the original background</b><span>with faces only: put your real background back around the people, and match everyone to its light · off: keep the AI’s background (its change is measured either way)</span></div></label>
         <label class="switch" data-mode="visitor"><input type="checkbox" id="visitor-face" checked>
           <div><b>Use their real face</b><span>paste each added person’s own face over the AI’s version</span></div></label>
         <label class="switch" data-mode="scene" hidden><input type="checkbox" id="grade" checked>
@@ -262,15 +266,17 @@ footer .spacer{flex:1}
           <option value="openai">gpt-image (OpenAI)</option>
           <option value="kontext">FLUX.1 Kontext [max] (fal.ai)</option>
           <option value="qwen">Qwen-Image-Edit (fal.ai)</option>
+          <option value="gemini">Gemini Nano Banana 2 (Google)</option>
         </select>
+        <p class="note">…or skip the model and bring your own result:</p>
+        <label class="drop" id="drop-generated">
+          <input type="file" id="generated-file" accept="image/*" aria-label="already generated picture">
+          <img id="generated-preview" alt="">
+          <div class="txt"><b>Use a picture you already generated</b><span>e.g. from the Gemini app — no API key needed</span></div>
+        </label>
         <details class="adv"><summary>Advanced</summary><div class="inner">
           <label>Band around the visitor: <output id="band-out">1.2%</output> of the diagonal
             <input type="range" id="band" min="0" max="4" step="0.2" value="1.2"></label>
-          <label class="drop" id="drop-generated">
-            <input type="file" id="generated-file" accept="image/*" aria-label="already generated picture">
-            <img id="generated-preview" alt="">
-            <div class="txt"><b>Use a picture you already generated</b><span>e.g. from Gemini — skips the API</span></div>
-          </label>
         </div></details>
       </div>
 
@@ -295,6 +301,7 @@ footer .spacer{flex:1}
             <button class="lay" data-layer="protected" aria-pressed="true" title="Your original photo against the final picture">Your photo ⇆ Result</button>
             <button class="lay" data-layer="generative" aria-pressed="false" title="What the AI drew against the final picture, with the real people and faces put back">AI draft ⇆ Result</button>
             <button class="lay" data-layer="region" aria-pressed="false" title="Your original photo against a map of the areas taken from the AI">Changed areas</button>
+            <button class="lay" data-layer="background" aria-pressed="false" hidden title="Your original photo against a map of how much the AI changed the background, after taking out its overall colour grade: dark = same, bright = redrawn; people are hatched">Background change</button>
             <span class="spacer"></span>
             <a id="dl-protected" download="result.png">Download result</a>
             <a id="dl-generative" download="ai-draft.png">AI draft</a>
@@ -347,7 +354,7 @@ footer .spacer{flex:1}
       <div class="card hstep"><div class="n">1</div><div>
         <h3>The model draws the edit</h3>
         <p>Your instruction plus a reduced copy of the photograph (and the visitor, if you’re adding
-        one) go to the editor you chose — gpt-image, FLUX.1 Kontext or Qwen-Image-Edit. It returns a
+        one) go to the editor you chose — gpt-image, FLUX.1 Kontext, Qwen-Image-Edit or Gemini. It returns a
         beautiful picture that has, in truth, redrawn <b>everything</b>: on a real group photo the
         original faces came back at ArcFace 0.43 — visibly not the same people.</p>
         <figure class="fig"><svg width="470" height="118" viewBox="0 0 470 118" role="img" aria-label="photo and prompt go into the model, a repainted photo comes out">
@@ -407,12 +414,16 @@ footer .spacer{flex:1}
         </svg></figure></div></div>
       <div class="card hstep"><div class="n">4</div><div>
         <h3>The AI keeps only its assignment</h3>
-        <p><b>Adding people:</b> only the new people and a thin blending band around them are kept from
-        the model; every other pixel is the original, bit for bit. The one exception is a person the
-        AI moved: its drawing of them, and of the spot they left, is kept too (step 5).
+        <p><b>Adding people</b> has two settings. With <b>Restore faces only</b> on, the AI’s drawing
+        of the people is kept — bodies, poses, the newcomers — and every real face goes back onto it
+        (step 5); with <b>Keep the original background</b>, so does your background, everywhere
+        outside the people. With it off, only the new people and a thin blending band around them are
+        kept from the model; every other pixel is the original, bit for bit. The one exception is a
+        person the AI moved: its drawing of them, and of the spot they left, is kept too (step 5).
         <b>Restyling the scene:</b> the inverse — the edit is kept everywhere, and every original
         person is written back over it.</p>
-        <p class="fine">The band is pyramid-blended and tone-matched; its width is the Advanced slider.</p>
+        <p class="fine">The band is pyramid-blended and tone-matched; its width is the Advanced slider.
+        The figure shows <b>Restore faces only</b> switched off.</p>
         <figure class="fig"><svg width="470" height="138" viewBox="0 0 470 138" role="img" aria-label="adding a person keeps an original canvas with one AI patch; restyling keeps the AI canvas with original people patches">
           <rect x="14" y="22" width="190" height="88" rx="7" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="2"/>
           <g>
@@ -435,15 +446,18 @@ footer .spacer{flex:1}
         </svg></figure></div></div>
       <div class="card hstep"><div class="n">5</div><div>
         <h3>Real faces go back on</h3>
-        <p>Two kinds of people end up drawn by the AI: the ones you <b>added</b>, and anyone from your
-        photo the AI <b>moved or resized</b> to fit the group (putting that person’s old pixels back
-        where they used to stand would leave a giant next to the newcomers). Each of them gets their
-        real face: every face in the photo you gave is matched to the figure the AI drew for that
-        person, and a moved person’s face comes from your original photo.</p>
-        <p class="fine">The whole face goes across, from the jawline to the upper forehead. Hair, ears
-        and the outline of the head stay as the AI drew them: they cannot be lined up reliably between
-        two pictures. The face is first dimmed or brightened to the scene’s light, then blended in.
-        If the AI turned the head to a different angle, the AI’s face is kept and the page says so.</p>
+        <p>Whoever ends up drawn by the AI gets their real face. With <b>Restore faces only</b> that
+        is everyone: each person from your photo gets their whole head back — face, hair and ears —
+        taken from the original and set on the figure the AI drew for them. Otherwise it is the people
+        you <b>added</b>, and anyone from your photo the AI <b>moved or resized</b> to fit the group
+        (putting that person’s old pixels back where they used to stand would leave a giant next to
+        the newcomers). Every face in the photo you gave is matched to the figure the AI drew for
+        that person.</p>
+        <p class="fine">For an added person the whole face goes across, from the jawline to the upper
+        forehead. Their hair, ears and the outline of the head stay as the AI drew them: they cannot
+        be lined up reliably between two different pictures. The face is first dimmed or brightened to
+        the scene’s light, then blended in. If the AI turned the head to a different angle, the AI’s
+        face is kept and the page says so.</p>
         <figure class="fig"><svg width="470" height="124" viewBox="0 0 470 124" role="img" aria-label="a bright face from a photo is matched to the scene's light, then placed on the figure the AI drew">
           <circle cx="58" cy="50" r="30" fill="#f1d9c4" stroke="var(--line)" stroke-width="2"/>
           <circle cx="47" cy="45" r="3" fill="#3a2a22"/><circle cx="69" cy="45" r="3" fill="#3a2a22"/>
@@ -496,7 +510,8 @@ footer .spacer{flex:1}
         <p>For every person, original or added: how closely their face matches their real one
         (ArcFace similarity, 1.00 = identical) in the AI draft and in the result, with a
         before-and-after slider per face. Plus the exact fraction of the picture taken from the
-        model and an outline of where. Download it all as JSON.</p>
+        model and a map of where — and, when the AI’s whole picture was kept, how much of your
+        background it redrew. Download it all as JSON.</p>
         <p class="fine">Face models are InsightFace SCRFD + ArcFace — licensed for non-commercial
         research. Everything runs locally except the one generation call.</p>
         <figure class="fig"><svg width="430" height="128" viewBox="0 0 430 128" role="img" aria-label="a receipt listing identity 1.00 for each person, stamped verified">

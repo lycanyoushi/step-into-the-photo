@@ -5,7 +5,9 @@ generative editor tends to do to the rest of the picture: re-renders it slightly
 shifted and scaled, regrades the colour, adds noise and JPEG loss, and subtly
 redraws every original face. Protection must find the visitor, keep the original
 people's pixels exactly, and so restore their ArcFace similarity, while keeping the
-visitor as the model drew them.
+visitor as the model drew them. Faces-only protection (`protect_faces`) runs on the
+same picture: it must keep the model's drawing, put every real head back on it, give
+the added person their own face, and put the original background back.
 
     python tests/test_protect.py            # writes outputs/protect/selftest/
 """
@@ -100,7 +102,37 @@ def main():
     for k, ok in checks.items():
         print(f"  [{'ok' if ok else 'FAIL'}] {k}")
     print(f"-> {out}")
-    if not all(checks.values()):
+
+    # Faces-only protection of the same picture.
+    faces_only = P.protect_faces(scene, generated, visitor)
+    fm = faces_only.metrics
+    P.save(faces_only, ROOT / "outputs/protect/selftest-faces")
+    people, added, bg = fm["original_people"], fm["visitors"], fm["background"]
+    rows = P.face_checks(faces_only)
+    first = max(P.detect_faces(scene), key=lambda f: f.height)
+    first.embedding = P.embed(scene, first.kps)
+    cleaned, strength = P._degrained(scene, first, 6)
+    kept = float(P.embed(cleaned, first.kps) @ first.embedding)
+    faces_checks = {
+        f"every original face is found again and restored ({sum(bool(p.get('pasted')) for p in people)} of {len(people)})":
+            len(people) >= 2 and all(p.get("pasted") for p in people),
+        f"their identity comes back ({[p['arcface_generative'] for p in people]} -> {[p['arcface_protected'] for p in people]})":
+            all(p["arcface_protected"] >= 0.9 and p["arcface_protected"] > p["arcface_generative"] + 0.1 for p in people),
+        f"grain removal stays inside its identity budget (strength {strength}, match {kept:.3f})":
+            strength == 0 or kept >= P.DENOISE_FLOOR,
+        f"the added person gets their own face ({added[0].get('arcface_after') if added else None})":
+            len(added) == 1 and added[0]["pasted"] and added[0]["arcface_after"] >= 0.85,
+        f"the original background is put back (similarity {bg['generative']['ssim']} -> {bg['protected']['ssim']})":
+            bg["protected"]["ssim"] >= 0.99 > bg["generative"]["ssim"],
+        f"the map of AI-drawn areas leaves the restored background out ({100 * fm['changed_area_fraction']:.0f}% from the AI)":
+            fm["changed_area_fraction"] < 0.5 and abs(float(faces_only.alpha.mean()) - fm["changed_area_fraction"]) < 0.05,
+        "the face check lists everyone, original and added":
+            [r["status"] for r in rows] == ["restored_head"] * len(people) + ["pasted"],
+    }
+    print("faces only")
+    for k, ok in faces_checks.items():
+        print(f"  [{'ok' if ok else 'FAIL'}] {k}")
+    if not all(checks.values()) or not all(faces_checks.values()):
         raise SystemExit("protect selftest FAILED")
     print("protect selftest passed")
 

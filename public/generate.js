@@ -125,13 +125,14 @@ function showLayer(name) {
     protected: [im.original, 'Your photo', result, 'Result'],
     generative: [im.generative, 'AI draft', result, 'Result'],
     region: [im.original, 'Your photo', im.region, 'Changed areas'],
+    background: [im.original, 'Your photo', im.background, 'Background change'],
   }[name];
   $('img-base').src = left;
   $('img-top').src = right;
   $('tag-left').textContent = leftLabel;
   $('tag-right').textContent = rightLabel;
   $('cap-left').textContent = leftLabel === 'Your photo' ? 'your original photo' : 'the AI draft';
-  $('cap-layer').textContent = rightLabel === 'Result' ? 'result' : 'changed areas';
+  $('cap-layer').textContent = rightLabel.toLowerCase();
   $('slider').setAttribute('aria-label', `compare ${leftLabel.toLowerCase()} with ${rightLabel.toLowerCase()}`);
 }
 for (const b of document.querySelectorAll('.lay')) b.onclick = () => showLayer(b.dataset.layer);
@@ -145,6 +146,7 @@ function render(body) {
   last = body;
   $('empty').hidden = true;
   $('results').hidden = false;
+  document.querySelector('.lay[data-layer="background"]').hidden = !body.images.background;
   showLayer('protected');
   setSlider(50);
   $('slider').value = 50;
@@ -180,6 +182,8 @@ function render(body) {
       : '';
   } else {
     const s = m.summary || {};
+    const facesOnly = m.mode === 'faces';
+    const people = m.original_people || [];
     const added = m.visitors || [];
     const pasted = added.filter((v) => v.pasted);
     const moved = s.people_moved || 0;
@@ -187,7 +191,32 @@ function render(body) {
     $('badge').textContent = measured ? `${measured} ${measured === 1 ? 'face' : 'faces'} measured` : 'people restored';
     const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
     const parts = [];
-    if (!m.volunteer_found && !moved) {
+    const matchLine = () => {
+      const lost = s.faces_lost_by_generative ? ` (${s.faces_lost_by_generative} lost entirely)` : '';
+      parts.push(`People from your photo: match to their real face ${fmt(s.mean_arcface_generative)} in the AI draft${lost} → ${fmt(s.mean_arcface_protected)} in the result.`);
+    };
+    const addedLines = () => {
+      if (!added.length) return;
+      const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+      if (pasted.length) {
+        const before = pasted.filter((v) => v.arcface_before !== null).map((v) => v.arcface_before);
+        const after = pasted.filter((v) => v.arcface_after !== null).map((v) => v.arcface_after);
+        parts.push(`${plural(added.length, 'person', 'people')} added; ${pasted.length === added.length ? (added.length === 1 ? 'their real face was' : 'all real faces were') : `${pasted.length} real ${pasted.length === 1 ? 'face was' : 'faces were'}`} pasted in` +
+          (before.length && after.length ? ` (match ${fmt(mean(before))} → ${fmt(mean(after))}).` : '.'));
+      }
+      const kept = added.filter((v) => !v.pasted);
+      if (kept.length)
+        parts.push(`${plural(kept.length, 'added person keeps', 'added people keep')} the AI’s face: ${kept[0].reason || 'no reason recorded'}.`);
+    };
+    if (facesOnly) {
+      // Faces only: the picture is the AI's, and every real face it can place goes back on.
+      const back = people.filter((p) => p.pasted).length;
+      parts.push(people.length
+        ? `The result keeps the AI’s drawing and puts the real faces from your photo back on it (${back} of ${people.length} restored).`
+        : 'The result keeps the AI’s drawing. No face was found in your photo, so there was none to put back.');
+      if (s.faces) matchLine();
+      addedLines();
+    } else if (!m.volunteer_found && !moved) {
       parts.push('No new person was found in the AI’s picture, so nothing was taken from it.');
     } else {
       if (moved) {
@@ -196,38 +225,41 @@ function render(body) {
           `(${s.moved_faces_restored} of ${moved} restored).`);
       }
       if (s.faces) {
-        const lost = s.faces_lost_by_generative ? ` (${s.faces_lost_by_generative} lost entirely)` : '';
-        parts.push(`People from your photo: match to their real face ${fmt(s.mean_arcface_generative)} in the AI draft${lost} → ${fmt(s.mean_arcface_protected)} in the result.`);
+        matchLine();
       } else if (s.mean_pixel_mad_generative !== undefined) {
         parts.push(`The original people changed by ${fmt(s.mean_pixel_mad_generative, 1)} levels in the AI draft and ${fmt(s.mean_pixel_mad_protected, 1)} in the result; no face was large enough to measure.`);
       }
-      if (added.length) {
-        const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
-        if (pasted.length) {
-          const before = pasted.filter((v) => v.arcface_before !== null).map((v) => v.arcface_before);
-          const after = pasted.filter((v) => v.arcface_after !== null).map((v) => v.arcface_after);
-          parts.push(`${plural(added.length, 'person', 'people')} added; ${pasted.length === added.length ? (added.length === 1 ? 'their real face was' : 'all real faces were') : `${pasted.length} real ${pasted.length === 1 ? 'face was' : 'faces were'}`} pasted in` +
-            (before.length && after.length ? ` (match ${fmt(mean(before))} → ${fmt(mean(after))}).` : '.'));
-        }
-        const kept = added.filter((v) => !v.pasted);
-        if (kept.length)
-          parts.push(`${plural(kept.length, 'added person keeps', 'added people keep')} the AI’s face: ${kept[0].reason || 'no reason recorded'}.`);
-      }
+      addedLines();
     }
+    // The background is measured whenever the AI's whole picture is kept (faces only).
+    const bg = m.background?.generative ? m.background : null;
+    if (bg) parts.push(`Background: the AI shifted its colours by ${fmt(bg.generative.delta_e, 1)} ΔE on average and redrew ` +
+      `${(100 * bg.generative.content_changed_fraction).toFixed(1)}% of it` +
+      (bg.restored ? `; your original background is back (similarity ${fmt(bg.protected.ssim, 3)}).` : '; it is kept as the AI drew it.'));
     $('headline').textContent = parts.join(' ');
     $('kpis').innerHTML =
       kpi(`${(100 * m.changed_area_fraction).toFixed(1)}%`, 'of the picture came from the AI') +
       (s.faces ? kpi(fmt(s.mean_arcface_generative), 'face match, AI draft') +
                  kpi(fmt(s.mean_arcface_protected), 'face match, result') : '') +
       (added.length ? kpi(`${pasted.length}/${added.length}`, 'added people with their real face') : '') +
-      kpi(`${m.band_px}px`, 'blending band');
-    const how = (p) => p.moved ? (p.face_restored ? 'moved by AI · real face put back' : 'moved by AI · AI face kept')
+      (facesOnly ? kpi(`${people.filter((p) => p.pasted).length}/${people.length}`, 'original people with their real face back')
+                 : kpi(`${m.band_px}px`, 'blending band')) +
+      (bg ? kpi(fmt(bg.generative.ssim, 3), 'background similarity, AI draft') +
+            kpi(fmt(bg.protected.ssim, 3), `background similarity, ${bg.restored ? 'restored' : 'kept'}`) +
+            kpi(`${(100 * bg.generative.content_changed_fraction).toFixed(1)}%`, 'of the background redrawn by the AI')
+          : '');
+    const how = (p) => facesOnly
+      ? (p.pasted ? (p.region === 'head' ? 'real head put back' : 'real face put back')
+                  : p.arcface_generative === null ? 'not found in the AI draft' : 'AI face kept')
+      : p.moved ? (p.face_restored ? 'moved by AI · real face put back' : 'moved by AI · AI face kept')
       : p.face_covered ? 'face behind a new person' : 'original pixels';
+    const pixels = (p) => p.pixel_mad_generative == null ? '–'
+      : `${fmt(p.pixel_mad_generative, 1)} → ${fmt(p.pixel_mad_protected, 1)}`;
     const rows = (m.original_people || []).map((p) =>
       `<tr><td>Person ${p.person}</td><td>${how(p)}</td>
        <td>${p.face_px ? (p.arcface_generative === null ? 'lost' : fmt(p.arcface_generative, 3)) : '–'}</td>
        <td class="good">${fmt(p.arcface_protected, 3)}</td>
-       <td>${fmt(p.pixel_mad_generative, 1)} → ${fmt(p.pixel_mad_protected, 1)}</td></tr>`).join('') +
+       <td>${pixels(p)}</td></tr>`).join('') +
       added.map((v) =>
       `<tr><td>Added person${added.length > 1 ? ` ${v.visitor}` : ''}</td><td>${v.pasted ? 'real face pasted' : 'AI face kept'}</td>
        <td>${fmt(v.arcface_before, 3)}</td>
@@ -254,6 +286,10 @@ const FACE_STATUS = {
     () => 'The AI moved or resized this person, so the body is the AI’s drawing. The face was taken from your original photo.'],
   moved_ai_face: ['Moved by the AI · AI face kept',
     (p) => `The AI moved or resized this person, and their real face could not be put back: ${p.note || 'the pose did not match'}.`],
+  restored_head: ['Real head put back',
+    () => 'The body is the AI’s drawing. The whole head — face, hair and ears — was taken from your original photo.'],
+  restored_face: ['Real face put back',
+    () => 'The body, the hair and the outline of the head are the AI’s drawing. The face was taken from your original photo.'],
   pasted: ['Real face pasted', () => 'The body is the AI’s drawing. The face was taken from the photo you gave.'],
   ai_face: ['AI face kept', (p) => `This face is the AI’s drawing: ${p.note || 'the real face could not be used'}.`],
   missing: ['Not in the picture', (p) => `${p.note || 'This person was not found in the result'}.`],
@@ -277,7 +313,7 @@ function showFace(i) {
     b.setAttribute('aria-pressed', String(Number(b.dataset.face) === i));
   const p = faceList[i];
   const [title, text] = FACE_STATUS[p.status];
-  const ok = ['kept', 'moved', 'pasted', 'graded'].includes(p.status);
+  const ok = ['kept', 'moved', 'pasted', 'graded', 'restored_head', 'restored_face'].includes(p.status);
   const source = p.kind === 'visitor' ? 'the photo you gave' : 'your original photo';
   const bar = (name, v) => (v === null || v === undefined) ? '' :
     `<div class="fbar"><span>${name}</span>
@@ -338,6 +374,8 @@ async function go(e) {
   else {
     form.append('band', String(Number($('band').value) / 100));
     form.append('visitor_face', $('visitor-face').checked ? '1' : '0');
+    form.append('keep', $('faces-only').checked ? 'faces' : 'people');
+    form.append('background', $('keep-background').checked ? '1' : '0');
   }
 
   const btn = $('go');
@@ -375,10 +413,11 @@ async function start() {
     const s = await (await fetch('/api/status')).json();
     const notes = [];
     if (!s.protect) notes.push('Protection models are missing: run python -m server.weights --model protect.');
-    if (!s.generative_api) notes.push('No FAL_KEY or OPENAI_API_KEY on the server: only “a picture you already generated” works.');
+    if (!s.generative_api && !s.gemini_api)
+      notes.push('No FAL_KEY, OPENAI_API_KEY or GEMINI_API_KEY on the server: only “a picture you already generated” works.');
     if (notes.length) status(notes.join(' '), true);
     $('engine-chip').hidden = false;
-    $('engine-name').textContent = s.generative_api ? 'ready' : 'key missing';
+    $('engine-name').textContent = s.generative_api || s.gemini_api ? 'ready' : 'key missing';
   } catch { /* status chip stays hidden */ }
   await loadHandoff();
 }

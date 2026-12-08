@@ -30,7 +30,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from server.weights import FACE_DETECT, FACE_ID, FACE_OUTLINE, PEOPLE, weight_path
+from server.weights import FACE_DETECT, FACE_ID, FACE_LANDMARKS, PEOPLE, weight_path
 
 PERSON = 1  # COCO panoptic label id
 ARCFACE_TEMPLATE = np.array([[38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 71.7366],
@@ -196,13 +196,14 @@ def donor_faces(photo, rel=0.5, min_px=24):
     return faces
 
 
-def pair_faces(donors, targets, floor=0.15):
+def pair_faces(donors, targets, floor=0.15, leftover=True):
     """Which face in the picture belongs to which donor face: {donor index: target index}.
 
     Greedy one-to-one on ArcFace similarity, best pairs first, so each person's
     face goes onto the figure the model drew for THEM. A model can draw a face too
     loosely to score, so one donor and one target left over are paired by
-    elimination."""
+    elimination — unless `leftover` is False, for when the targets may include
+    someone who is not one of the donors at all."""
     scored = sorted(((float(d.embedding @ t.embedding), a, b)
                      for a, d in enumerate(donors) for b, t in enumerate(targets)
                      if d.embedding is not None and t.embedding is not None), reverse=True)
@@ -216,7 +217,7 @@ def pair_faces(donors, targets, floor=0.15):
         used.add(b)
     left_d = [a for a in range(len(donors)) if a not in pairs]
     left_t = [b for b in range(len(targets)) if b not in used]
-    if len(left_d) == 1 and len(left_t) == 1:
+    if leftover and len(left_d) == 1 and len(left_t) == 1:
         pairs[left_d[0]] = left_t[0]
     return pairs
 
@@ -644,7 +645,7 @@ def face_landmarks(rgb, face):
     nose and mouth. None when the model is not installed, and when its answer
     disagrees with the detector's five points (a face it could not read); the
     caller then works from the five."""
-    if not weight_path(FACE_OUTLINE).is_file():
+    if not weight_path(FACE_LANDMARKS).is_file():
         return None
     kps = np.asarray(face.kps, np.float32)
     box = np.asarray(face.box, np.float32)
@@ -656,7 +657,7 @@ def face_landmarks(rgb, face):
     M = np.float32([[cos, -sin, 96 - (cos * centre[0] - sin * centre[1])],
                     [sin, cos, 96 - (sin * centre[0] + cos * centre[1])]])
     crop = cv2.warpAffine(rgb, M, (192, 192), flags=cv2.INTER_LINEAR, borderValue=0)
-    sess = _session(FACE_OUTLINE)
+    sess = _session(FACE_LANDMARKS)
     # Pixel values go in as they are: the network normalises them itself.
     out = sess.run(None, {sess.get_inputs()[0].name: crop.astype(np.float32).transpose(2, 0, 1)[None]})[0]
     pts = cv2.transform((out.reshape(1, -1, 2) + 1) * 96, cv2.invertAffineTransform(M))[0]
@@ -664,6 +665,9 @@ def face_landmarks(rgb, face):
     if max(float(np.min(np.linalg.norm(pts - k, axis=1))) for k in kps) > 0.25 * ed:
         return None
     return pts
+
+
+landmarks106 = face_landmarks  # the name the whole-head code uses
 
 
 OUTLINE_TOP = 0.9     # eye distances above the eyes: just under a typical hairline
@@ -688,7 +692,7 @@ def outline_area(points, kps, shape, top=OUTLINE_TOP):
     cv2.fillPoly(mask, [np.round(hull).astype(np.int32)], 255)
     x, y = (hull - mid) @ right, (hull - mid) @ down
     level = x[y < 0.35 * ed]
-    if len(level) >= 2:
+    if top > 0 and len(level) >= 2:
         left, across = float(level.min()), float(level.max())
         th = np.linspace(np.pi, 2 * np.pi, 48)
         cap = mid + ((left + across) / 2 + (across - left) / 2 * np.cos(th))[:, None] * right \
@@ -697,7 +701,7 @@ def outline_area(points, kps, shape, top=OUTLINE_TOP):
     return mask
 
 
-def paste_area(source, src, composite, dst, M):
+def paste_area(source, src, composite, dst, M, points=None, meshed=False):
     """Where a face paste may go, in the composite: (mask, eye distance, how).
 
     With the outline model, it is the part of the picture inside BOTH faces'
@@ -706,19 +710,31 @@ def paste_area(source, src, composite, dst, M):
     and most of the forehead, where the five-landmark egg (`face_area`) has to
     stay well inside any face it might meet. `how` says which was used:
     "outline", or "five landmarks" when the model is missing or could not read
-    one of the faces, or the two outlines barely overlap."""
+    one of the faces, or the two outlines barely overlap.
+
+    `points` are the two faces' 106 landmarks when the caller already has them
+    (source's, destination's; either may be None). `meshed` says the source was
+    warped onto the destination's landmarks (`_mesh_warp`): the two outlines are
+    then one, and the region stops at the brows, because the mesh does — above
+    them the source is still only similarity-placed, and the two would not join.
+    `how` is then "mesh outline"."""
     egg, ed = face_area(dst.kps, composite.shape)
-    a, b = face_landmarks(source, src), face_landmarks(composite, dst)
+    a, b = points if points is not None else (face_landmarks(source, src), face_landmarks(composite, dst))
     if a is None or b is None:
         return egg, ed, "five landmarks"
-    M = np.asarray(M, np.float32)
-    a = cv2.transform(a[None], M)[0]
-    ka = cv2.transform(np.asarray(src.kps, np.float32)[None], M)[0]
-    both = outline_area(a, ka, composite.shape) & outline_area(b, dst.kps, composite.shape)
+    if meshed:
+        both = outline_area(b, dst.kps, composite.shape, top=0)
+    else:
+        M = np.asarray(M, np.float32)
+        a = cv2.transform(a[None], M)[0]
+        ka = cv2.transform(np.asarray(src.kps, np.float32)[None], M)[0]
+        both = outline_area(a, ka, composite.shape) & outline_area(b, dst.kps, composite.shape)
     k = max(3, int(round(2 * OUTLINE_INSET * ed))) | 1
     both = cv2.erode(both, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
     # The Poisson clone needs a margin between the mask and the picture's edge.
     both[:2], both[-2:], both[:, :2], both[:, -2:] = 0, 0, 0, 0
+    if meshed:
+        return both, ed, "mesh outline"
     if both.sum() < 0.6 * egg.sum():
         return egg, ed, "five landmarks"
     return both, ed, "outline"
@@ -900,6 +916,13 @@ RELIGHT_SPAN = 0.12   # in eye distances; None keeps one gain for the whole face
 RELIGHT_RANGE = 4.0   # how far the local gain may stray from the whole-face gain
 
 
+# Whether an added person's face is also mesh-warped onto the face the model drew
+# (`paste_face`, dense). Off: the mesh gives the real face the drawn face's shape,
+# and on a real gpt-image picture of three added people, "auto" took their match to
+# their own photos from 0.86 / 0.88 / 0.84 to 0.79 / 0.88 / 0.78.
+VISITOR_MESH = False
+
+
 def paste_visitor_face(composite, visitor, volunteer, legacy=False):
     """Paste the visitor photo's biggest face onto the biggest face of the inserted
     person (`volunteer` is their mask). See `paste_face`. Returns (image, info) or
@@ -912,29 +935,104 @@ def paste_visitor_face(composite, visitor, volunteer, legacy=False):
           if volunteer[min(h - 1, int(f.centre[1])), min(w - 1, int(f.centre[0]))]]
     if not on:
         return None, "no face found on the inserted visitor"
-    return paste_face(composite, visitor, vf[0], max(on, key=lambda f: f.height), legacy)
+    return paste_face(composite, visitor, vf[0], max(on, key=lambda f: f.height), legacy=legacy, dense=VISITOR_MESH)
 
 
-def paste_face(composite, source, src, dst, legacy=False):
+SHAPE_GAP = 0.02  # face-shape change (RMS landmark residual / eye distance) above which the mesh is used
+
+
+def shape_gap(src_pts, dst_pts, eye_distance):
+    """How much the destination face differs in SHAPE from the source, after the
+    best move-rotate-resize: RMS of the 106-landmark residual over the eye distance.
+    A face the model only moved or scaled measures about 0.01 (landmark jitter);
+    faces Gemini redrew measured 0.018-0.054."""
+    M, _ = cv2.estimateAffinePartial2D(src_pts, dst_pts, method=cv2.LMEDS)
+    if M is None:
+        return None
+    res = np.linalg.norm(cv2.transform(src_pts[None], M)[0] - dst_pts, axis=1)
+    return float(np.sqrt((res ** 2).mean()) / max(eye_distance, 1e-6))
+
+
+def _triangles(pts, shape):
+    """Delaunay triangles over `pts`, as index triples (OpenCV's Subdiv2D)."""
+    h, w = shape[:2]
+    sub = cv2.Subdiv2D((0, 0, w, h))
+    clipped = np.clip(pts, [0, 0], [w - 1, h - 1])
+    for x, y in clipped:
+        sub.insert((float(x), float(y)))
+    tris = []
+    for t in sub.getTriangleList():
+        corners = t.reshape(3, 2)
+        if (corners < 0).any() or (corners[:, 0] >= w).any() or (corners[:, 1] >= h).any():
+            continue
+        idx = [int(np.argmin(np.linalg.norm(clipped - c, axis=1))) for c in corners]
+        if len(set(idx)) == 3:
+            tris.append(idx)
+    return tris
+
+
+def _mesh_warp(source, src_pts, dst_pts, base):
+    """Piecewise-affine warp: each triangle of the source face onto the matching
+    triangle of the destination face. Outside the mesh, `base` (the similarity warp)
+    stays."""
+    out = base.copy()
+    h, w = base.shape[:2]
+    for tri in _triangles(dst_pts, base.shape):
+        s, d = src_pts[tri].astype(np.float32), dst_pts[tri].astype(np.float32)
+        x, y, bw, bh = cv2.boundingRect(d)
+        x0, y0 = max(0, x), max(0, y)
+        x1, y1 = min(w, x + bw + 1), min(h, y + bh + 1)
+        if x1 <= x0 or y1 <= y0:
+            continue
+        M = cv2.getAffineTransform(s, d - np.float32([x0, y0]))
+        patch = cv2.warpAffine(source, M, (x1 - x0, y1 - y0), flags=cv2.INTER_CUBIC,
+                               borderMode=cv2.BORDER_REFLECT)
+        m = np.zeros((y1 - y0, x1 - x0), np.uint8)
+        cv2.fillConvexPoly(m, np.int32(np.round(d - [x0, y0])), 1, lineType=cv2.LINE_8)
+        region = out[y0:y1, x0:x1]
+        region[m > 0] = patch[m > 0]
+    return out
+
+
+def paste_face(composite, source, src, dst, legacy=False, trim=True, dense=False):
     """Replace the face at `dst` in `composite` with the face at `src` in `source`.
 
+    Shared by the added people's faces (from the visitor photo) and, where the model
+    redrew or moved someone, an original person's face (from the original photo).
     `src` and `dst` are `Face`s. The source photo is warped by the similarity that
     maps its 5 face landmarks onto the destination's, relit to the destination's
     lighting (`relight`), then Poisson-blended (seamless clone), so colour and
     brightness follow the composite at the face's border while the features, skin
-    detail and glasses are the person's own. Returns (image, info) or (None, reason).
+    detail and glasses are the person's own. A head the model turned is declined.
+    Returns (image, info) or (None, reason).
 
     The face goes across whole (`paste_area`): everything inside both faces'
     outlines, jawline to upper forehead, or brows to chin when only five landmarks
     are to be had. A region that stops short of the eyes leaves a face assembled
-    from two. Three guards keep the
-    clone from reading as translucent. What is plainly not face in either picture
-    (thick hair or backdrop coming in from the rim, a sticker) is cut out of the
-    region before cloning, leaving one solid piece (`face_mask`); the face is
-    relit by a ratio first, so the clone has little left to correct; and the clone
-    may move brightness freely but chroma only a little, so a colourful border —
-    foliage, say — relights the face without tinting it. `legacy=True` runs the
-    original behaviour (a plain oval, no guards), kept for comparison."""
+    from two. Three guards keep the clone from reading as translucent. What is
+    plainly not face in either picture (thick hair or backdrop coming in from the
+    rim, a sticker) is cut out of the region before cloning, leaving one solid
+    piece (`face_mask`); the face is relit by a ratio first, so the clone has
+    little left to correct; and the clone may move brightness freely but chroma
+    only a little, so a colourful border — foliage, say — relights the face
+    without tinting it.
+
+    `dense=True` also warps the source face triangle by triangle onto the
+    destination's 106 landmarks, when that model is installed, so eyes, nose, mouth
+    and jawline land exactly on the destination head; the paste then follows that
+    one outline and stops at the brows, where the mesh ends. A similarity cannot
+    follow a face the model drew wider or longer. Measured on a real Gemini
+    composite of seven people, identity rose from 0.81 to 0.85. `dense="auto"`
+    does so only when the model changed the face's shape (`shape_gap` above
+    SHAPE_GAP): on a face it only moved or scaled, the landmarks' few pixels of
+    jitter add error and no benefit.
+
+    `trim=False` skips the `face_mask` cut. The cut exists for a face from ANOTHER
+    photo (the visitor's backdrop, hair or stickers); an original person's face
+    comes from the same photograph it returns to.
+
+    `legacy=True` runs the original behaviour (a plain oval, no guards), kept for
+    comparison."""
     h, w = composite.shape[:2]
     M, _ = cv2.estimateAffinePartial2D(src.kps.astype(np.float32), dst.kps.astype(np.float32), method=cv2.LMEDS)
     if M is None:
@@ -955,12 +1053,19 @@ def paste_face(composite, source, src, dst, legacy=False):
     # is theirs by construction. It is not intersected with the person mask, which
     # is coarse (quarter resolution) and often misses part of a face under a hat; a
     # ragged mask makes the Poisson clone keep the generated face.
-    how = "legacy oval"
+    how, meshed, gap_shape = "legacy oval", False, None
     if legacy:
         mask, _, ed = face_region(dst.kps, composite.shape)
     else:
-        mask, ed, how = paste_area(source, src, composite, dst, M)
-        mask = face_mask(mask, [warped, composite], dst.kps, ed)
+        sp, dp = face_landmarks(source, src), face_landmarks(composite, dst)
+        if dense and sp is not None and dp is not None:
+            gap_shape = shape_gap(sp, dp, float(np.linalg.norm(dst.kps[1] - dst.kps[0])))
+            if dense != "auto" or (gap_shape is not None and gap_shape > SHAPE_GAP):
+                warped = _mesh_warp(source, sp, dp, warped)
+                meshed = True
+        mask, ed, how = paste_area(source, src, composite, dst, M, points=(sp, dp), meshed=meshed)
+        if trim:
+            mask = face_mask(mask, [warped, composite], dst.kps, ed)
     ys, xs = np.nonzero(mask)
     if len(ys) < 50:
         return None, "the face region is too small"
@@ -992,7 +1097,8 @@ def paste_face(composite, source, src, dst, legacy=False):
     out = (out * soft + composite * (1 - soft)).astype(np.uint8)
     return out, {"source_face_px": round(src.height), "composite_face_px": round(dst.height),
                  "scale": round(scale, 3), "upscaled": scale > 1.05, "pose_gap": gap,
-                 "relight_gain": [round(float(g), 3) for g in gain], "region": how}
+                 "relight_gain": [round(float(g), 3) for g in gain], "region": how, "mesh": meshed,
+                 "shape_gap": None if gap_shape is None else round(gap_shape, 4)}
 
 
 # --------------------------------------------------------------------------- measure
@@ -1118,6 +1224,8 @@ def overlay(result):
 
 def face_strip(result):
     """For each original face: original | generative | protected, labelled with ArcFace."""
+    if result.faces.get("people_strip") is not None:  # faces-only mode builds its own
+        return result.faces["people_strip"]
     rows = []
     faces = detect_faces(result.original)
     for p in result.metrics["original_people"]:
@@ -1156,6 +1264,8 @@ def save(result, out_dir):
     strip = face_strip(result)
     if strip is not None:
         w("faces.png", strip)
+    if result.faces.get("background_heat") is not None:
+        w("background_change.png", result.faces["background_heat"])
     (out / "metrics.json").write_text(json.dumps(result.metrics, indent=2))
     return out
 
@@ -1180,6 +1290,10 @@ def print_summary(m):
               f"protected {m['visitor'].get('arcface_protected')}")
     if s:
         print(f"summary: {s}")
+    bg = m.get("background")
+    if bg and bg.get("generative"):
+        print(f"background vs original ({'restored' if bg['restored'] else 'kept from the AI'}): "
+              f"AI {bg['generative']}  ->  result {bg['protected']}")
 
 
 def main():
@@ -1188,7 +1302,16 @@ def main():
     ap.add_argument("--visitor")
     ap.add_argument("--generated", help="an already generated picture (skips the API)")
     ap.add_argument("--prompt", default="", help="where to put the visitor, e.g. 'behind the woman'")
-    ap.add_argument("--model", default="kontext", choices=["kontext", "qwen"])
+    ap.add_argument("--model", default="kontext", choices=["kontext", "qwen", "openai", "gemini"])
+    ap.add_argument("--region", default="head", choices=["head", "face"],
+                    help="faces mode: restore each original person's whole head (default) or inner face only")
+    ap.add_argument("--keep-ai-background", action="store_true",
+                    help="faces mode: keep the AI's background instead of restoring the original's")
+    ap.add_argument("--denoise", type=float, default=6,
+                    help="faces mode: grain removal on each original face before pasting (0 = off)")
+    ap.add_argument("--mode", default="faces", choices=["faces", "people"],
+                    help="faces: keep the AI picture, restore every face (default); "
+                         "people: keep only the visitor from the AI, restore whole original people")
     ap.add_argument("--band", type=float, default=0.012, help="band around the visitor, fraction of the diagonal")
     ap.add_argument("--no-tone", action="store_true", help="do not colour-match the model's picture")
     ap.add_argument("--no-visitor-face", action="store_true", help="do not paste the visitor's own face")
@@ -1220,6 +1343,14 @@ def main():
               f"ArcFace original vs restored: {metrics['arcface_restored']}")
         print(f"-> {out_dir}")
         return
+    if a.mode == "faces":
+        result = protect_faces(scene, generated, visitor, denoise=a.denoise, region=a.region,
+                               background=not a.keep_ai_background, visitor_face=not a.no_visitor_face)
+        out = save(result, a.out)
+        print_summary(result.metrics)
+        print(f"visitor face: {result.metrics.get('visitor_face')}")
+        print(f"-> {out}")
+        return
     result = protect(scene, generated, visitor, band=a.band, tone=not a.no_tone)
     if visitor is not None and not a.no_visitor_face:
         add_visitor_face(result, visitor)
@@ -1233,6 +1364,476 @@ def main():
     if vf:
         print(f"visitor face pasted from their photo: {vf}")
     print(f"-> {out}")
+
+
+# --------------------------------------------------------------------------- whole head
+def _person_of(masks, face):
+    """The person mask under this face's centre, or None."""
+    h, w = masks[0].shape if masks else (0, 0)
+    cx, cy = int(np.clip(face.centre[0], 0, w - 1)), int(np.clip(face.centre[1], 0, h - 1))
+    on = [m for m in masks if m[cy, cx]]
+    return max(on, key=lambda m: m.sum()) if on else None
+
+
+def _head_mask(person, face, lm):
+    """The head: the person's mask above the chin and within a head-wide band,
+    the connected part that holds the face (hair, ears, jaw). uint8 0/255."""
+    h, w = person.shape
+    fh = face.height
+    chin = float(lm[:, 1].max()) if lm is not None else float(face.box[3])
+    cx = float(face.centre[0])
+    band = np.zeros((h, w), np.uint8)
+    x0, x1 = int(max(0, cx - 1.15 * fh)), int(min(w, cx + 1.15 * fh))
+    y1 = int(min(h, chin + 0.1 * fh))
+    band[:y1, x0:x1] = 1
+    head = (person & (band > 0)).astype(np.uint8)
+    n, labels = cv2.connectedComponents(head, 8)
+    c = labels[int(np.clip(face.centre[1], 0, h - 1)), int(np.clip(cx, 0, w - 1))]
+    if c == 0:
+        return None
+    head = (labels == c).astype(np.uint8) * 255
+    return cv2.morphologyEx(head, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+
+
+def _match_colour(src, ref, sel):
+    """Shift src's Lab mean and spread to ref's, measured over sel."""
+    if sel.sum() < 200:
+        return src
+    a = cv2.cvtColor(src, cv2.COLOR_RGB2LAB).astype(np.float32)
+    b = cv2.cvtColor(ref, cv2.COLOR_RGB2LAB).astype(np.float32)
+    for c in range(3):
+        ma, sa = a[..., c][sel].mean(), a[..., c][sel].std() + 1e-3
+        mb, sb = b[..., c][sel].mean(), b[..., c][sel].std() + 1e-3
+        a[..., c] = (a[..., c] - ma) * float(np.clip(sb / sa, 0.7, 1.4)) + mb
+    return cv2.cvtColor(np.clip(a, 0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB)
+
+
+def _tps_fit(ctrl, disp, reg=1e-3):
+    """Thin-plate spline through control points `ctrl` with displacements `disp`."""
+    n = len(ctrl)
+    d = np.linalg.norm(ctrl[:, None] - ctrl[None], axis=2)
+    K = np.where(d > 0, d * d * np.log(d + 1e-12), 0) + reg * np.eye(n)
+    Pm = np.hstack([np.ones((n, 1)), ctrl])
+    A = np.zeros((n + 3, n + 3))
+    A[:n, :n], A[:n, n:], A[n:, :n] = K, Pm, Pm.T
+    b = np.zeros((n + 3, 2))
+    b[:n] = disp
+    return np.linalg.solve(A, b)
+
+
+def _tps_eval(ctrl, coef, pts):
+    n = len(ctrl)
+    d = np.linalg.norm(pts[:, None] - ctrl[None], axis=2)
+    U = np.where(d > 0, d * d * np.log(d + 1e-12), 0)
+    return U @ coef[:n] + np.hstack([np.ones((len(pts), 1)), pts]) @ coef[n:]
+
+
+BEND_MIN = 0.04  # median jaw pull, in face heights, below which the head is not bent
+
+
+def _bend_field(M, lm_s, lm_d, dst, shape):
+    """A smooth displacement (in destination pixels) that keeps the real head's
+    shape and bends only its lower outline onto the model's jaw.
+
+    Pinned (no displacement): every landmark above the mouth, so the eyes, brows,
+    nose and everything above them stay exactly as the similarity put them, and a
+    ring over the top of the head (hair). Pulled: the outline landmarks below the
+    mouth, each to where the model drew that point, plus a row under the chin that
+    carries the chin's pull down into the neck. A thin-plate spline interpolates;
+    pulls are capped at 0.15 face heights so a bad landmark cannot distort a face.
+    Returns (dx, dy, box) over a bounding box, or None when there is nothing to bend."""
+    fh = dst.height
+    placed = cv2.transform(lm_s[None].astype(np.float32), M)[0]  # real landmarks, similarity-placed
+    mouth_y = float(dst.kps[3:5, 1].mean())
+    hull = cv2.convexHull(lm_d.astype(np.float32), returnPoints=False).ravel()
+    lower = [i for i in hull if lm_d[i, 1] > mouth_y]
+    if len(lower) < 3:
+        return None
+    pull = lm_d[lower] - placed[lower]
+    mag = np.linalg.norm(pull, axis=1, keepdims=True)
+    pull = pull * np.minimum(1.0, 0.15 * fh / np.maximum(mag, 1e-6))
+    # Bend only a jaw the model really reshaped. Measured on a real Gemini composite,
+    # jaws moved 0.015-0.039 face heights; the seam there was already at the model's
+    # own level without bending, and bending them only added landmark noise
+    # (identity 0.93 -> 0.92, jaw contrast slightly up).
+    if float(np.median(mag)) < BEND_MIN * fh:
+        return None
+    keep = [i for i in range(len(lm_d)) if placed[i, 1] < mouth_y - 0.05 * fh]
+    c = dst.centre
+    ring = np.array([[c[0] + 1.6 * fh * np.cos(a), c[1] - 1.6 * fh * np.sin(a)]
+                     for a in np.linspace(0.1, np.pi - 0.1, 7)], np.float32)
+    chin_i = lower[int(np.argmax(lm_d[lower, 1]))]
+    neck = np.array([[lm_d[chin_i, 0] + dx * fh, lm_d[chin_i, 1] + 0.3 * fh] for dx in (-0.4, 0, 0.4)], np.float32)
+    ctrl = np.vstack([placed[keep], ring, placed[lower], neck + 0 * pull[0]]).astype(np.float64)
+    disp = np.vstack([np.zeros((len(keep) + len(ring), 2)), pull,
+                      np.repeat(pull[lower.index(chin_i)][None], len(neck), 0)])
+    scale = fh
+    coef = _tps_fit(ctrl / scale, disp / scale)
+    h, w = shape[:2]
+    x0, x1 = int(max(0, c[0] - 2 * fh)), int(min(w, c[0] + 2 * fh))
+    y0, y1 = int(max(0, c[1] - 2 * fh)), int(min(h, c[1] + 1.6 * fh))
+    step = 4
+    gy, gx = np.mgrid[y0:y1:step, x0:x1:step]
+    grid = np.stack([gx.ravel(), gy.ravel()], 1).astype(np.float64)
+    d = _tps_eval(ctrl / scale, coef, grid / scale) * scale
+    dx = cv2.resize(d[:, 0].reshape(gx.shape).astype(np.float32), (x1 - x0, y1 - y0), interpolation=cv2.INTER_LINEAR)
+    dy = cv2.resize(d[:, 1].reshape(gx.shape).astype(np.float32), (x1 - x0, y1 - y0), interpolation=cv2.INTER_LINEAR)
+    return dx, dy, (x0, y0, x1, y1), float(np.median(mag) / fh)
+
+
+def _warp_bent(img, M, field, shape, interp=cv2.INTER_CUBIC):
+    """The similarity warp of `img`, with the bend field applied inside its box."""
+    h, w = shape[:2]
+    out = cv2.warpAffine(img, M, (w, h), flags=interp, borderMode=cv2.BORDER_REFLECT)
+    if field is None:
+        return out
+    dx, dy, (x0, y0, x1, y1), _ = field
+    Minv = cv2.invertAffineTransform(M)
+    gy, gx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+    qx, qy = gx - dx, gy - dy  # where the bent pixel comes from, in similarity-placed coordinates
+    mx = Minv[0, 0] * qx + Minv[0, 1] * qy + Minv[0, 2]
+    my = Minv[1, 0] * qx + Minv[1, 1] * qy + Minv[1, 2]
+    out[y0:y1, x0:x1] = cv2.remap(img, mx.astype(np.float32), my.astype(np.float32), interp,
+                                  borderMode=cv2.BORDER_REFLECT)
+    return out
+
+
+def paste_head(composite, source, src, dst, src_person, dst_person, bend=True):
+    """Paste a person's whole head (hair, ears, face shape, jaw) from `source` onto
+    their redrawn head in `composite`.
+
+    Aligned on the 5 landmarks by a similarity only, so the real head keeps its own
+    shape rather than being blended with the model's. The pasted region covers the
+    real head and the model's head, so none of the model's hair shows around it;
+    colours are matched to the model's grading (Lab mean and spread over the overlap)
+    and the edge is feathered, fading out at the neck. A Poisson clone is not used:
+    over a head-sized region its border sits on background and tints the face.
+    Returns (image, info, alpha) or (None, reason, None)."""
+    h, w = composite.shape[:2]
+    M, _ = cv2.estimateAffinePartial2D(src.kps.astype(np.float32), dst.kps.astype(np.float32),
+                                       method=cv2.LMEDS)
+    if M is None:
+        return None, "the face landmarks could not be matched", None
+    gap = pose_gap(src.kps, dst.kps, M)
+    for key, limit in POSE_GATES.items():
+        if gap[key] > limit:
+            return None, f"the model drew the head at a different angle ({key} {gap[key]}, limit {limit})", None
+    lm_s = landmarks106(source, src)
+    head_s = _head_mask(src_person, src, lm_s)
+    if head_s is None:
+        return None, "no head outline found in the original", None
+    lm_d = landmarks106(composite, dst)
+    head_d = _head_mask(dst_person, dst, lm_d) if dst_person is not None else None
+    # Keep the head's shape, bend its edges: above the mouth the similarity stands;
+    # the jaw outline is pulled onto the model's, so the real chin meets the model's
+    # neck even when the model drew the head shifted or tilted on the body.
+    field = _bend_field(M, lm_s, lm_d, dst, composite.shape) if bend and lm_s is not None and lm_d is not None else None
+    warped = _warp_bent(source, M, field, composite.shape)
+    head_w = _warp_bent(head_s, M, field, composite.shape, cv2.INTER_NEAREST)
+    region = head_w.copy() if head_d is None else cv2.bitwise_or(head_w, head_d)
+    fh = dst.height
+    # Nothing below the (model's) chin: the neck and body stay the model's.
+    chin = float(lm_d[:, 1].max()) if lm_d is not None else float(dst.box[3])
+    region[int(min(h, chin + 0.12 * fh)):] = 0
+    if region.sum() == 0:
+        return None, "empty head region", None
+    overlap = (head_w > 0) & (region > 0) & ((head_d > 0) if head_d is not None else True)
+    matched = _match_colour(warped, composite, overlap)
+    alpha = cv2.GaussianBlur((region > 0).astype(np.float32), (0, 0), max(1.5, 0.035 * fh))
+    # Fade out over the jaw-to-neck strip so the real chin meets the model's neck.
+    ys = np.arange(h, dtype=np.float32)[:, None]
+    t = np.clip((ys - (chin - 0.05 * fh)) / (0.17 * fh), 0, 1)
+    alpha *= 1 - t * t * (3 - 2 * t)
+    out = (matched * alpha[..., None] + composite * (1 - alpha[..., None])).astype(np.uint8)
+    return out, {"head_px": int((region > 0).sum()), "scale": round(float(np.sqrt(abs(np.linalg.det(M[:, :2])))), 3),
+                 "pose_gap": gap, "bend": None if field is None else round(field[3], 4)}, alpha
+
+
+# --------------------------------------------------------------------------- faces only
+def _match_faces(orig_faces, gen_faces):
+    """Pair each original face with its redrawn version in the aligned AI picture.
+
+    A model asked not to move anyone mostly keeps faces in place, but not always,
+    and it redraws them: identity alone (often 0.4-0.7 after a redraw) and position
+    alone both mislead. Score every pair on both and take the best pairs greedily."""
+    pairs = []
+    for i, o in enumerate(orig_faces):
+        for j, g in enumerate(gen_faces):
+            if o.embedding is None or g.embedding is None:
+                continue
+            sim = float(o.embedding @ g.embedding)
+            moved = float(np.linalg.norm(o.centre - g.centre)) / max(o.height, g.height)
+            # Same place and still recognisable, or clearly the same person anywhere.
+            if (moved < 1.0 and sim > 0.15) or sim > 0.35:
+                pairs.append((sim - 0.25 * min(moved, 3.0), i, j, sim, moved))
+    pairs.sort(reverse=True)
+    used_o, used_g, out = set(), set(), {}
+    for _, i, j, sim, moved in pairs:
+        if i in used_o or j in used_g:
+            continue
+        used_o.add(i)
+        used_g.add(j)
+        out[i] = (j, sim, moved)
+    return out
+
+
+def _labelled(label, tile):
+    cv2.rectangle(tile, (0, 0), (tile.shape[1], 18), (0, 0, 0), -1)
+    cv2.putText(tile, label, (4, 13), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (255, 255, 255), 1, cv2.LINE_AA)
+    return tile
+
+
+def _denoised(img, face, strength, reach=1.3):
+    """A copy of `img` with sensor grain removed around one face.
+
+    A phone photo taken in dim light carries colour grain; the AI picture it is
+    pasted into is smooth. Pasted as is, the grain reads as speckle, and the
+    Poisson relight tints it into red dots. Non-local-means at `strength` 6 takes
+    the grain off and keeps the features (ArcFace drops about 0.01-0.05)."""
+    if strength <= 0:
+        return img
+    out = img.copy()
+    cx, cy = face.centre.astype(int)
+    r = int(face.height * reach)
+    y0, y1 = max(0, cy - r), min(img.shape[0], cy + r)
+    x0, x1 = max(0, cx - r), min(img.shape[1], cx + r)
+    out[y0:y1, x0:x1] = cv2.fastNlMeansDenoisingColored(img[y0:y1, x0:x1], None, strength, strength, 7, 21)
+    return out
+
+
+DENOISE_FLOOR = 0.95  # grain removal may cost a face this much of its identity (ArcFace) and no more
+
+
+def _degrained(img, face, strength, reach=1.3):
+    """`_denoised` at the greatest strength, up to `strength`, that leaves the face
+    itself. Returns (image, strength used).
+
+    The filter works over a fixed number of pixels, so what is grain on a face 400
+    pixels tall is the features themselves on one of 130. Measured on such a face,
+    in a clean photo, strength 6 took its ArcFace match to itself down to 0.89 and
+    strength 3 to 0.95. So the strength is halved until the match is DENOISE_FLOOR
+    or better — the cost the full strength has on the photos it was set for."""
+    h = float(strength)
+    while h >= 1:
+        out = _denoised(img, face, h, reach)
+        e = embed(out, face.kps)
+        if face.embedding is None or e is None or float(e @ face.embedding) >= DENOISE_FLOOR:
+            return out, h
+        h /= 2
+    return img, 0.0
+
+
+def protect_faces(original, generated, visitor=None, min_face=16, denoise=6, dense=True, region="head", bend=True,
+                  background=True, visitor_face=True):
+    """Faces-only protection: keep the AI's whole picture, restore every face.
+
+    The generated picture is aligned onto the original and kept as it is: bodies,
+    poses, the added people, the background and the light. Only faces are replaced:
+    each original person's face from the original photo, wherever the model put
+    that person, and every added person's face from the visitor photo — which may
+    show several people; each face in it goes onto the new figure the model drew
+    for that person (`donor_faces`, `pair_faces`). With `visitor_face=False` the
+    added people are still paired and measured, and keep the model's faces.
+    Face pastes use `paste_face` (landmark alignment, head-turn gate, relight,
+    Poisson blend).
+    `denoise` takes the sensor grain off each original face first (0 = off), at
+    that strength or the greatest below it that the face can take (`_degrained`).
+    `region="head"` (default) restores each original person's whole head, hair to
+    jaw, so their real head shape comes back instead of being mixed with the model's;
+    `region="face"` restores the inner face only. A head that cannot be outlined, or
+    that the model turned, falls back to the inner face.
+    `background=True` also puts the original background back everywhere outside
+    the people (in either picture), with the model's people regraded to the
+    original light; the background's change is measured either way.
+
+    Returns a Result whose `protected` is the final picture."""
+    h, w = original.shape[:2]
+    gen, alignment = align(generated, original)
+    base = gen
+    if "H" in alignment:  # outside the model's field after alignment: the original
+        gh, gw = alignment["warped_from"]
+        valid = cv2.warpPerspective(np.full((gh, gw), 255, np.uint8),
+                                    np.float64(alignment["H"]), (w, h)) > 127
+        base = np.where(valid[..., None], gen, original)
+
+    orig_faces = [f for f in detect_faces(original) if f.height >= min_face]
+    gen_faces = [f for f in detect_faces(base) if f.height >= min_face]
+    for f in orig_faces:
+        f.embedding = embed(original, f.kps)
+    for f in gen_faces:
+        f.embedding = embed(base, f.kps)
+    match = _match_faces(orig_faces, gen_faces)
+    orig_people = [m for m, _ in people_masks(original)]
+    gen_people = [m for m, _ in people_masks(base)]
+
+    out = base.copy()
+    masks, people = [], []
+    for i, o in enumerate(orig_faces):
+        row = {"person": i + 1, "face_px": round(o.height), "covered_by_visitor": 0,
+               "pixel_mad_generative": None, "pixel_mad_protected": None}
+        if i not in match:
+            row.update(arcface_generative=None, arcface_protected=None, pasted=False,
+                       reason="not found in the AI picture (removed, hidden or redrawn beyond recognition)")
+            people.append(row)
+            continue
+        j, sim, moved = match[i]
+        g = gen_faces[j]
+        row.update(arcface_generative=round(sim, 4), arcface_protected=round(sim, 4), moved_faces=round(moved, 2))
+        source, row["denoise"] = _degrained(original, o, denoise, reach=2.2 if region == "head" else 1.3)
+        if region == "head":
+            sp, gp = _person_of(orig_people, o), _person_of(gen_people, g)
+            info = "no outline for this person"
+            if sp is not None:
+                pasted, info, head_alpha = paste_head(out, source, o, g, sp, gp, bend=bend)
+                if pasted is not None:
+                    out = pasted
+                    masks.append((head_alpha * 255).astype(np.uint8))
+                    row.update(pasted=True, region="head", bend=info.get("bend"))
+                    people.append(row)
+                    continue
+            row["head_declined"] = info
+        pasted, info = paste_face(out, source, o, g, trim=False, dense=dense)
+        if pasted is None:
+            row.update(pasted=False, reason=info)
+        else:
+            out = pasted
+            masks.append(face_area(g.kps, out.shape)[0])
+            row.update(pasted=True, region="face")
+        people.append(row)
+
+    # The added people: every face in the visitor photo, each on the new AI face
+    # most like it. A face the model drew too loosely to score is paired by
+    # elimination only when every original person has been accounted for —
+    # otherwise the face left over may be one of theirs.
+    taken = {j for j, _, _ in match.values()}
+    added = []  # (receipt row, face in the visitor photo, AI face or None)
+    if visitor is not None:
+        donors = donor_faces(visitor)
+        spare = [g for j, g in enumerate(gen_faces) if j not in taken and g.embedding is not None]
+        pairs = pair_faces(donors, spare, leftover=len(match) == len(orig_faces))
+        for a, v in enumerate(donors):
+            g = spare[pairs[a]] if a in pairs else None
+            entry = {"visitor": a + 1, "pasted": False, "arcface_before": None, "arcface_after": None}
+            if g is None:
+                entry["reason"] = ("no new face in the AI picture" if not spare
+                                   else "the AI did not draw this person, or drew them unrecognisably")
+            else:
+                if v.embedding is not None:
+                    entry["arcface_before"] = round(float(g.embedding @ v.embedding), 4)
+                if not visitor_face:
+                    entry["reason"] = "“Use their real face” is switched off"
+                else:
+                    pasted, info = paste_face(out, visitor, v, g, dense=VISITOR_MESH)
+                    if pasted is None:
+                        entry["reason"] = info
+                    else:
+                        out = pasted
+                        masks.append(face_area(g.kps, out.shape)[0])
+                        entry.update(pasted=True, **info)
+            added.append((entry, v, g))
+
+    # The background: measure how much the model changed it, and optionally put it back.
+    faces_alpha = np.zeros((h, w), np.uint8)
+    for m in masks:
+        faces_alpha = np.maximum(faces_alpha, m)
+    zone = people_zone((h, w), orig_people + gen_people, extra=faces_alpha)
+    bg_ai, heat_ai = background_change(original, base, zone)
+    keep = np.zeros((h, w), np.float32)
+    if background:
+        out, keep = restore_background(original, out, zone)
+    bg_out, _ = background_change(original, out, zone)
+
+    # Identity after, measured in the final picture at each person's redrawn face.
+    # `checks` is the page's face check (see `face_checks`); `rows`, the CLI's strip.
+    rows, checks = [], []
+    for row in people:
+        i = row["person"] - 1
+        o = orig_faces[i]
+        g = gen_faces[match[i][0]] if i in match else None
+        if g is not None and row.get("pasted"):
+            e = embed(out, g.kps)
+            row["arcface_protected"] = round(float(e @ o.embedding), 4) if e is not None else None
+        status = "missing" if g is None else f"restored_{row['region']}" if row.get("pasted") else "ai_face"
+        checks.append({"label": f"Person {row['person']}", "kind": "original", "status": status,
+                       "note": row.get("reason"), "face_px": row["face_px"],
+                       "before": face_crop(original, o, 256),
+                       "draft": None if g is None else face_crop(base, g, 256),
+                       "result": None if g is None else face_crop(out, g, 256),
+                       "score_draft": row["arcface_generative"], "score_result": row["arcface_protected"]})
+        if g is None:
+            continue
+        rows.append(np.hstack([_labelled("original", face_crop(original, o, 160)),
+                               _labelled(f"AI {row['arcface_generative']}", face_crop(base, g, 160)),
+                               _labelled(f"restored {row['arcface_protected']}", face_crop(out, g, 160))]))
+    for n, (entry, v, g) in enumerate(added, 1):
+        if entry["pasted"]:
+            e = embed(out, g.kps)
+            entry["arcface_after"] = (None if e is None or v.embedding is None
+                                      else round(float(e @ v.embedding), 4))
+        shown = entry["arcface_after"] if entry["pasted"] else entry["arcface_before"]
+        checks.append({"label": f"Added person {n}" if len(added) > 1 else "Added person", "kind": "visitor",
+                       "status": "pasted" if entry["pasted"] else ("missing" if g is None else "ai_face"),
+                       "note": entry.get("reason"), "face_px": None if g is None else round(g.height),
+                       "before": face_crop(visitor, v, 256),
+                       "draft": None if g is None else face_crop(base, g, 256),
+                       "result": None if g is None else face_crop(out, g, 256),
+                       "score_draft": entry["arcface_before"], "score_result": shown})
+        if g is None:
+            continue
+        if rows and n == 1:
+            rows.append(np.full((6, 480, 3), 255, np.uint8))
+        rows.append(np.hstack([_labelled("visitor photo", face_crop(visitor, v, 160)),
+                               _labelled(f"AI {entry['arcface_before']}", face_crop(base, g, 160)),
+                               _labelled(f"{'own face' if entry['pasted'] else 'AI face kept'} {shown}",
+                                         face_crop(out, g, 160))]))
+    visitor_rows = [entry for entry, _, _ in added]
+    visitor_metrics = {}
+    if visitor_rows and visitor_rows[0]["arcface_before"] is not None:
+        first = visitor_rows[0]
+        visitor_metrics = {"arcface_generative": first["arcface_before"],
+                           "arcface_protected": first["arcface_after"] if first["pasted"] else first["arcface_before"]}
+    if visitor_rows:
+        visitor_face_row = visitor_rows[0]
+    elif visitor is not None:
+        visitor_face_row = {"pasted": False, "reason": "no face was found in the photo of the person to add"}
+    else:
+        visitor_face_row = {}
+
+    alpha = np.zeros((h, w), np.float32)
+    for m in masks:
+        alpha = np.maximum(alpha, m.astype(np.float32) / 255)
+    measured = [p for p in people if p.get("arcface_protected") is not None]
+    summary = {}
+    if measured:
+        summary = {
+            "faces": len(measured),
+            "faces_pasted": sum(bool(p.get("pasted")) for p in people),
+            "mean_arcface_generative": round(float(np.mean([p["arcface_generative"] for p in measured])), 4),
+            "mean_arcface_protected": round(float(np.mean([p["arcface_protected"] for p in measured])), 4),
+            "faces_lost_by_generative": sum(p["arcface_generative"] is None for p in people),
+        }
+    metrics = {
+        "mode": "faces", "region": region, "size": [w, h], "denoise": denoise, "mesh_for_original_faces": dense,
+        "alignment": {k: v for k, v in alignment.items() if k not in ("H", "warped_from")},
+        "volunteer_found": any(g is not None for _, _, g in added),
+        # From the AI: everything but the pasted faces and the restored background.
+        "changed_area_fraction": round(float(((alpha <= 0.5) & (keep < 0.5)).mean()), 4),
+        "background": {"restored": bool(background), "generative": bg_ai, "protected": bg_out,
+                       "people_zone_fraction": round(float((zone > 0).mean()), 4),
+                       "changed_threshold_delta_e": BG_DELTA_E},
+        "band_px": 0, "original_people": people, "visitor": visitor_metrics,
+        "visitor_face": visitor_face_row, "visitors": visitor_rows, "summary": summary,
+    }
+    # Result.alpha is where the picture is the model's drawing (the page's "Changed
+    # areas"): here, everything that is neither a restored face nor restored background.
+    res = Result(original, base, out, (1 - alpha) * (1 - keep), np.zeros((h, w), bool), [], metrics)
+    res.visitors = [{**entry, "donor": v, "target": g} for entry, v, g in added]
+    if rows:
+        res.faces["people_strip"] = np.vstack(rows)
+    res.faces["checks"] = checks
+    if heat_ai is not None:
+        res.faces["background_heat"] = background_heat(original, heat_ai, zone)
+    return res
 
 
 def add_visitor_face(result, visitor, paste=True):
@@ -1269,7 +1870,7 @@ def add_visitor_face(result, visitor, paste=True):
             if not paste:
                 entry["reason"] = "“Use their real face” is switched off"
             else:
-                pasted, info = paste_face(current, visitor, donor, target)
+                pasted, info = paste_face(current, visitor, donor, target, dense=VISITOR_MESH)
                 if pasted is None:
                     entry["reason"] = info
                 else:
@@ -1306,7 +1907,11 @@ def face_checks(result, final=None, visitor=None, size=256):
     stands in front of the face), moved (model re-staged them; real face put
     back), moved_ai_face (re-staged, and the real face could not be used).
     Added people: pasted (their real face), ai_face (the model's face kept),
-    missing (not found in the picture)."""
+    missing (not found in the picture). Faces-only protection (`protect_faces`)
+    builds its own list, where an original person is restored_head, restored_face,
+    ai_face or missing."""
+    if result.faces.get("checks") is not None:
+        return result.faces["checks"]
     if final is None:
         final = result.faces.get("pasted")
         final = result.protected if final is None else final
@@ -1338,6 +1943,123 @@ def face_checks(result, final=None, visitor=None, size=256):
                      "score_result": v.get("arcface_after") if v["pasted"] else v.get("arcface_before")})
     return rows
 
+
+
+
+# --------------------------------------------------------------------------- background
+BG_DELTA_E = 10.0  # Lab colour difference (after a light blur) above which a background pixel counts as changed
+
+
+def people_zone(shape, masks, extra=None, grow=0.012):
+    """Everyone in either picture, grown by `grow` of the diagonal (DETR outlines are
+    coarse), plus any `extra` mask such as the pasted faces. Everything else is background."""
+    h, w = shape[:2]
+    zone = np.zeros((h, w), np.uint8)
+    for m in masks:
+        zone[m] = 255
+    if extra is not None:
+        zone[extra > 0] = 255
+    r = max(3, int(grow * np.hypot(h, w))) | 1
+    return cv2.dilate(zone, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (r, r)))
+
+
+def _small(img, long_side=1600):
+    k = min(1.0, long_side / max(img.shape[:2]))
+    return img if k == 1 else cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
+
+
+def background_change(original, img, zone):
+    """How much `img` differs from `original` outside the people `zone`.
+
+    ssim: structural similarity of the luminance (1 = same detail and layout);
+    delta_e: mean Lab colour difference (about 2 is barely visible, 10 obvious);
+    changed_fraction: share of background pixels whose colour moved more than
+    BG_DELTA_E; psnr in dB. Measured at up to 1600 px, after a light blur so JPEG
+    and sensor grain do not count as change. Returns (metrics, per-pixel delta E)."""
+    a, b = _small(original), _small(img)
+    bg = _small(zone) == 0
+    if bg.sum() < 1000:
+        return None, None
+    la = cv2.cvtColor(cv2.GaussianBlur(a, (0, 0), 1.2), cv2.COLOR_RGB2LAB).astype(np.float32)
+    lb = cv2.cvtColor(cv2.GaussianBlur(b, (0, 0), 1.2), cv2.COLOR_RGB2LAB).astype(np.float32)
+    la[..., 0] *= 100 / 255
+    lb[..., 0] *= 100 / 255
+    de = np.linalg.norm(la - lb, axis=2)
+    ga = cv2.cvtColor(a, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    gb = cv2.cvtColor(b, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    blur = lambda x: cv2.GaussianBlur(x, (0, 0), 1.5)
+    ma, mb = blur(ga), blur(gb)
+    va, vb, cov = blur(ga * ga) - ma * ma, blur(gb * gb) - mb * mb, blur(ga * gb) - ma * mb
+    c1, c2 = (0.01 * 255) ** 2, (0.03 * 255) ** 2
+    ssim = ((2 * ma * mb + c1) * (2 * cov + c2)) / ((ma * ma + mb * mb + c1) * (va + vb + c2))
+    # The same after taking out one global colour grade (fitted on the background):
+    # what is left is content the model redrew, not just a different light.
+    g = b.copy()
+    for c in range(3):
+        g[..., c] = np.clip(_quantile_map(b[..., c][bg].astype(np.float32), a[..., c][bg].astype(np.float32),
+                                          b[..., c].astype(np.float32)), 0, 255).astype(np.uint8)
+    lg = cv2.cvtColor(cv2.GaussianBlur(g, (0, 0), 1.2), cv2.COLOR_RGB2LAB).astype(np.float32)
+    lg[..., 0] *= 100 / 255
+    de_content = np.linalg.norm(la - lg, axis=2)
+    return {
+        "ssim": round(float(ssim[bg].mean()), 4),
+        "delta_e": round(float(de[bg].mean()), 2),
+        "changed_fraction": round(float((de[bg] > BG_DELTA_E).mean()), 4),
+        "content_delta_e": round(float(de_content[bg].mean()), 2),
+        "content_changed_fraction": round(float((de_content[bg] > BG_DELTA_E).mean()), 4),
+        "psnr": float(_psnr(a[bg], b[bg])),
+    }, de_content
+
+
+def _quantile_map(src_vals, ref_vals, values, bins=256):
+    qs = np.linspace(0, 1, bins)
+    return np.interp(values, np.quantile(src_vals, qs), np.quantile(ref_vals, qs))
+
+
+def restore_background(original, composite, zone, harmonise=True, feather=0.006):
+    """Put the original background back everywhere outside the people `zone`.
+
+    With `harmonise`, the people the model drew (and the faces pasted into its
+    picture) are first carried from the model's colour grade to the original's:
+    a per-channel quantile map fitted on the background, where both pictures show
+    the same things, so the people sit in the original light again instead of the
+    model's. Returns (image, weight of the original 0..1)."""
+    h, w = original.shape[:2]
+    out = composite.copy()
+    bg = zone == 0
+    if harmonise and bg.sum() > 1000:
+        step = max(1, int(np.sqrt(bg.sum() / 200_000)))  # fit on a sample: enough for 256 quantiles
+        sample = bg[::step, ::step]
+        sel = zone > 0
+        for c in range(3):
+            src = composite[::step, ::step, c][sample].astype(np.float32)
+            ref = original[::step, ::step, c][sample].astype(np.float32)
+            out[..., c][sel] = np.clip(_quantile_map(src, ref, composite[..., c][sel].astype(np.float32)),
+                                       0, 255).astype(np.uint8)
+    # The fade sits outside the zone: shrink the background by two blur radii, then blur.
+    s = max(1.0, feather * np.hypot(h, w))
+    r = int(2 * s) | 1
+    shrunk = cv2.erode((zone == 0).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (r, r)))
+    keep = cv2.GaussianBlur(shrunk.astype(np.float32), (0, 0), s)
+    keep[zone > 0] = 0
+    out = (original.astype(np.float32) * keep[..., None] + out.astype(np.float32) * (1 - keep[..., None]))
+    return np.clip(out + 0.5, 0, 255).astype(np.uint8), keep
+
+
+def background_heat(original, de, zone):
+    """The original, greyed, with background change in heat colours and the people zone hatched."""
+    a = _small(original)
+    g = cv2.cvtColor(cv2.cvtColor(a, cv2.COLOR_RGB2GRAY), cv2.COLOR_GRAY2RGB).astype(np.float32) * 0.55
+    t = np.clip(de / 30.0, 0, 1)
+    heat = cv2.cvtColor(cv2.applyColorMap((t * 255).astype(np.uint8), cv2.COLORMAP_INFERNO), cv2.COLOR_BGR2RGB)
+    a_ = (np.clip(de / BG_DELTA_E, 0, 1) * 0.8)[..., None]
+    img = g * (1 - a_) + heat.astype(np.float32) * a_
+    z = _small(zone) > 0
+    yy, xx = np.mgrid[:z.shape[0], :z.shape[1]]
+    hatch = z & (((xx + yy) // 6) % 2 == 0)
+    img[z] = img[z] * 0.5 + 60
+    img[hatch] = img[hatch] * 0.6 + np.array([40, 110, 200]) * 0.4
+    return img.astype(np.uint8)
 
 if __name__ == "__main__":
     main()

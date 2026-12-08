@@ -426,7 +426,9 @@
         <button class="icon" aria-label="Close editor"><i data-icon="close"></i></button>
       </form>
       <p class="help" id="mask-hint"></p>
-      <div class="editor-stage"><canvas id="mask-canvas" aria-label="Mask editor"></canvas></div>
+      <div class="editor-stage" id="mask-stage">
+        <canvas id="mask-canvas" aria-label="Mask editor"></canvas>
+      </div>
       <div class="tools" id="mask-tools">
         <button data-tool="tap">Tap</button><button data-tool="exclude">Exclude point</button
         ><button data-tool="paint">Brush +</button><button data-tool="erase">Brush −</button
@@ -434,7 +436,23 @@
         ><label
           >Brush
           <input id="brush" type="range" min="1" max="70" value="12" aria-label="Brush radius in pixels"
-        /></label>
+        /></label
+        ><label
+          >Zoom
+          <input
+            id="mask-zoom"
+            type="range"
+            min="1"
+            max="8"
+            step="0.25"
+            value="1"
+            aria-label="Zoom factor"
+          />
+          <output id="mask-zoom-out" for="mask-zoom">Fit</output></label
+        ><button id="mask-zoom-reset">Fit</button
+        ><span class="help" id="mask-pan" hidden
+          >Scroll, or drag with the middle button, to move around. Ctrl and the wheel zooms.</span
+        >
       </div>
       <div class="tools" id="removal-margin-controls" hidden>
         <label

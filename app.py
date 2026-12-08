@@ -106,7 +106,8 @@ def create_app(selection="auto", removal="auto"):
         return jsonify(**photo.status(), depth=depth.available, placement=placement.available,
                        harmonize=harmonizer.available,
                        heif=register_heif_opener is not None,
-                       protect=protection.available(), generative_api=generative_api.available())
+                       protect=protection.available(), generative_api=generative_api.available(),
+                       gemini_api=generative_api.gemini_available())
 
     @app.post("/api/placement-targets")
     def placement_targets():
@@ -229,13 +230,20 @@ def create_app(selection="auto", removal="auto"):
                 generated, info = generative_api.generate(scene, visitor, request.form.get("prompt", ""), model)
             except RuntimeError as exc:
                 return jsonify(error=str(exc)), 502
+        # keep=faces (default): keep the AI's whole picture and restore every face.
+        # keep=people: keep only the visitor from the AI and every original person whole.
+        keep = request.form.get("keep", "faces")
+        # Every added person gets their own face (the photo may show several); with
+        # the switch off the faces are still paired and measured.
+        own_face = request.form.get("visitor_face", "1") != "0"
         try:
-            result = protection.protect(scene, generated, visitor, band=band)
-            # Give every added person their own face (the photo may show several);
-            # with the switch off the faces are still paired and measured.
-            if visitor is not None:
-                protection.add_visitor_face(result, visitor,
-                                            paste=request.form.get("visitor_face", "1") != "0")
+            if keep == "faces":
+                result = protection.protect_faces(scene, generated, visitor, visitor_face=own_face,
+                                                  background=request.form.get("background", "1") != "0")
+            else:
+                result = protection.protect(scene, generated, visitor, band=band)
+                if visitor is not None:
+                    protection.add_visitor_face(result, visitor, paste=own_face)
         except FileNotFoundError as exc:
             return jsonify(error=str(exc)), 503
         pasted = result.faces.get("pasted")
@@ -255,6 +263,8 @@ def create_app(selection="auto", removal="auto"):
                 "protected": encode(result.protected, "PNG"),
                 "protected_face": encode(pasted, "PNG") if pasted is not None else None,
                 "region": encode(protection.overlay(result)),
+                "background": (encode(result.faces["background_heat"])
+                               if result.faces.get("background_heat") is not None else None),
                 "people_faces": encode_checks(protection.face_checks(result, final, visitor), encode),
             },
         )

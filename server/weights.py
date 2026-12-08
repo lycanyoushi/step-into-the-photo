@@ -19,8 +19,9 @@ HARMONIZER = "pctnet_vit.pth"
 PEOPLE = "detr_resnet50_panoptic.onnx"
 FACE_DETECT = "scrfd_det_10g.onnx"
 FACE_ID = "arcface_w600k_r50.onnx"
-# Optional: the face outline for the face paste. Without it the paste works from five landmarks.
-FACE_OUTLINE = "landmarks_2d106det.onnx"
+# Optional: 106 face landmarks (jawline, brows) for the face and head pastes. Without it
+# the face paste works from five landmarks.
+FACE_LANDMARKS = "insightface_2d106det.onnx"
 INSIGHTFACE_URL = ("https://huggingface.co/public-data/insightface/resolve/"
                    "33c1063c49c785b7652d3fd529f86fa4f149392b/models/buffalo_l/")
 GROUNDING_URL = ("https://huggingface.co/onnx-community/grounding-dino-tiny-ONNX/resolve/"
@@ -36,13 +37,13 @@ MODELS = {
         INSIGHTFACE_URL + "det_10g.onnx",
         "5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91",
     ),
+    FACE_LANDMARKS: (
+        INSIGHTFACE_URL + "2d106det.onnx",
+        "f001b856447c413801ef5c42091ed0cd516fcd21f2d6b79635b1e733a7109dbf",
+    ),
     FACE_ID: (
         INSIGHTFACE_URL + "w600k_r50.onnx",
         "4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43",
-    ),
-    FACE_OUTLINE: (
-        INSIGHTFACE_URL + "2d106det.onnx",
-        "f001b856447c413801ef5c42091ed0cd516fcd21f2d6b79635b1e733a7109dbf",
     ),
     HARMONIZER: (
         "https://huggingface.co/BCMIZB/Libcom_pretrained_models/resolve/"
@@ -125,7 +126,7 @@ if __name__ == "__main__":
         install(PEOPLE)
         install(FACE_DETECT)
         install(FACE_ID)
-        install(FACE_OUTLINE)
+        install(FACE_LANDMARKS)
     if choice in {"placement", "all"}:
         install(GROUNDING)
         install(GROUNDING_TOKENIZER)

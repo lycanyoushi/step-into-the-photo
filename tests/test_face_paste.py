@@ -213,9 +213,9 @@ else:
     below_eyes = (xx - eye_mid[0]) * -right[1] + (yy - eye_mid[1]) * right[0] > 0
     spill = int(((area > 0) & below_eyes & (jaw == 0)).sum())
     check("it stays inside the jawline", spill == 0, f"{spill} px outside")
-_name, protect.FACE_OUTLINE = protect.FACE_OUTLINE, "not-installed.onnx"
+_name, protect.FACE_LANDMARKS = protect.FACE_LANDMARKS, "not-installed.onnx"
 area, _, how = paste_area(visitor, src, composite, dst, M)
-protect.FACE_OUTLINE = _name
+protect.FACE_LANDMARKS = _name
 check("without the outline model the paste works from five landmarks",
       how == "five landmarks" and np.array_equal(area, egg), how)
 
