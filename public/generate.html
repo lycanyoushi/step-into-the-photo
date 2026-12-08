@@ -45,13 +45,12 @@ h1,h2,h3,h4,p,figure,dl,dd{margin:0}
 .tabs button:hover{color:var(--text)}
 .tabs button[aria-selected="true"]{color:var(--text);border-bottom-color:var(--text)}
 .grow{flex:1}
-.top .aside{align-self:center;font-size:13px;color:var(--muted);text-decoration:none}
-.top a.aside:hover{color:var(--text)}
+.top .aside{align-self:center;font-size:13px;color:var(--muted)}
 
 main{max-width:1240px;margin:0 auto;padding:24px clamp(16px,3vw,32px) 56px}
 .layout{display:grid;grid-template-columns:352px minmax(0,1fr);gap:24px;align-items:start}
 @media (max-width:960px){.layout{grid-template-columns:minmax(0,1fr)}}
-@media (max-width:640px){.top{gap:16px}.top a.aside{display:none}}
+@media (max-width:640px){.top{gap:16px}}
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:10px}
 .hint{font-size:12.5px;color:var(--muted)}
 
@@ -85,10 +84,23 @@ main{max-width:1240px;margin:0 auto;padding:24px clamp(16px,3vw,32px) 56px}
 .seg label:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:1px}
 .seg.icons button{padding:5px 8px}
 
-.opt{display:grid;grid-template-columns:16px 1fr;gap:10px;align-items:start;cursor:pointer}
-.opt input{width:16px;height:16px;margin:2px 0 0;accent-color:var(--accent)}
-.opt b{display:block;font-weight:500}
-.opt small{display:block;color:var(--muted);font-size:12.5px;line-height:1.45}
+.optrow{position:relative;display:flex;align-items:center;gap:6px}
+.opt{display:flex;gap:10px;align-items:center;cursor:pointer;font-weight:500}
+.opt input{width:16px;height:16px;margin:0;flex:none;accent-color:var(--accent)}
+/* The explanation of an option: a box under its row, shown while the info button is hovered or focused. */
+.info{display:inline-flex}
+.info button{border:0;background:none;padding:4px;border-radius:50%;color:var(--muted);cursor:help;display:grid;place-items:center}
+.info button:hover,.info button:focus-visible{color:var(--text)}
+.tip{display:none;position:absolute;left:0;top:100%;margin-top:6px;width:min(100%,300px);z-index:30;padding:10px;
+  background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--r);
+  box-shadow:0 10px 28px rgba(0,0,0,.16);font-size:12.5px;line-height:1.45;cursor:default}
+.tip::before{content:"";position:absolute;left:0;right:0;bottom:100%;height:8px}
+.info:hover .tip,.info:focus-within .tip{display:grid;gap:8px}
+.tip svg{width:100%;height:auto;display:block}
+.tip svg text{font:500 10px var(--font);fill:var(--muted)}
+.tipkey,.tipkey span{display:flex;gap:5px;align-items:center}
+.tipkey{gap:12px;color:var(--muted);font-size:11.5px}
+.tipkey i{width:9px;height:9px;border-radius:2px}
 
 textarea,select{width:100%;background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--r);padding:8px 10px}
 textarea{min-height:76px;resize:vertical;display:block}
@@ -125,7 +137,11 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .vbar,.vfoot{display:flex;gap:8px 18px;flex-wrap:wrap;align-items:center;padding:10px 12px}
 .vbar{border-bottom:1px solid var(--line)}
 .vfoot{border-top:1px solid var(--line)}
-.vbar .group{display:flex;gap:8px;align-items:center}
+/* Left picker on the left, right picker on the right, layout buttons centred between them.
+   The two pickers share the spare width equally, which is what centres the layout buttons. */
+.vbar .group{display:flex;gap:8px;align-items:center;flex:1 1 0}
+.vbar .group.end{justify-content:flex-end}
+.vbar select{width:auto;padding:5px 8px;font-weight:500;cursor:pointer}
 .vbar .group>span{color:var(--muted);font-size:13px}
 .vstage{padding:12px;display:grid;justify-items:center;background:var(--sunken)}
 .vfoot .hint{flex:1 1 260px}
@@ -231,7 +247,6 @@ footer a:hover{color:var(--text)}
   </nav>
   <span class="grow"></span>
   <span class="aside" id="key-note" hidden>No API key on the server</span>
-  <a class="aside" href="/">Step Into the Photo</a>
 </header>
 
 <main>
@@ -270,20 +285,88 @@ footer a:hover{color:var(--text)}
 
       <div class="field" data-mode="visitor" role="radiogroup" aria-labelledby="keep-title">
         <h2 id="keep-title">People already in the photo</h2>
-        <label class="opt"><input type="radio" name="keep" value="faces" checked>
-          <span><b>Restore their faces</b><small>Keeps the picture the AI drew and puts each person’s real face and hair back on it.</small></span></label>
-        <label class="opt"><input type="radio" name="keep" value="people">
-          <span><b>Keep them as photographed</b><small>Keeps your photo as it is. Only the added people are taken from the AI.</small></span></label>
+        <!-- Each option's explanation opens from its info button, on hover or focus.
+             In the drawings blue is taken from a photo and amber is drawn by the AI. -->
+        <div class="optrow">
+          <label class="opt"><input type="radio" name="keep" value="faces" checked>Restore their faces</label>
+          <span class="info"><button type="button" aria-label="About “Restore their faces”" aria-describedby="tip-faces"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6M12 7.5v.01"/></svg></button>
+            <span class="tip" role="tooltip" id="tip-faces">
+              <svg viewBox="0 0 240 66" aria-hidden="true">
+                <rect x="44" y="4" width="152" height="58" rx="5" fill="var(--ai-soft)" stroke="var(--ai)" stroke-width="1.5"/>
+                <g fill="var(--ai)"><path d="M69 62c0-22 34-22 34 0z"/><path d="M137 62c0-22 34-22 34 0z"/></g>
+                <g fill="var(--orig)"><circle cx="86" cy="33" r="7.5"/><circle cx="154" cy="33" r="7.5"/></g>
+              </svg>
+              <span>Keeps the picture the AI drew and puts each person’s real face and hair back on it.</span>
+              <span class="tipkey"><span><i style="background:var(--orig)"></i>from a photo</span><span><i style="background:var(--ai)"></i>drawn by the AI</span></span>
+            </span></span>
+        </div>
+        <div class="optrow">
+          <label class="opt"><input type="radio" name="keep" value="people">Keep them as photographed</label>
+          <span class="info"><button type="button" aria-label="About “Keep them as photographed”" aria-describedby="tip-people"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6M12 7.5v.01"/></svg></button>
+            <span class="tip" role="tooltip" id="tip-people">
+              <svg viewBox="0 0 240 66" aria-hidden="true">
+                <rect x="44" y="4" width="152" height="58" rx="5" fill="var(--orig-soft)" stroke="var(--orig)" stroke-width="1.5"/>
+                <g fill="var(--orig)"><circle cx="78" cy="33" r="7.5"/><path d="M61 62c0-22 34-22 34 0z"/><circle cx="118" cy="33" r="7.5"/><path d="M101 62c0-22 34-22 34 0z"/></g>
+                <g fill="var(--ai)"><circle cx="164" cy="33" r="7.5"/><path d="M147 62c0-22 34-22 34 0z"/></g>
+              </svg>
+              <span>Keeps your photo as it is. Only the added people are taken from the AI. A person the AI moved stays as the AI drew them, with their real face put on.</span>
+              <span class="tipkey"><span><i style="background:var(--orig)"></i>from a photo</span><span><i style="background:var(--ai)"></i>drawn by the AI</span></span>
+            </span></span>
+        </div>
       </div>
 
       <div class="field">
         <h2>Options</h2>
-        <label class="opt" data-keep="faces"><input type="checkbox" id="keep-background" checked>
-          <span><b>Restore the original background</b><small>Unticked, the AI’s background stays. How much it changed is measured either way.</small></span></label>
-        <label class="opt" data-mode="visitor"><input type="checkbox" id="visitor-face" checked>
-          <span><b>Use the added people’s real faces</b><small>Replaces each face the AI drew with the face from their photo.</small></span></label>
-        <label class="opt" data-mode="scene" hidden><input type="checkbox" id="grade" checked>
-          <span><b>Match people to the new lighting</b><small>Tints the people from your photo to the colours of the edited scene.</small></span></label>
+        <div class="optrow" data-keep="faces">
+          <label class="opt"><input type="checkbox" id="keep-background" checked>Restore the original background</label>
+          <span class="info"><button type="button" aria-label="About “Restore the original background”" aria-describedby="tip-background"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6M12 7.5v.01"/></svg></button>
+            <span class="tip" role="tooltip" id="tip-background">
+              <svg viewBox="0 0 240 82" aria-hidden="true">
+                <rect x="4" y="4" width="110" height="58" rx="5" fill="var(--orig-soft)" stroke="var(--orig)" stroke-width="1.5"/>
+                <rect x="126" y="4" width="110" height="58" rx="5" fill="var(--ai-soft)" stroke="var(--ai)" stroke-width="1.5"/>
+                <g fill="var(--ai)"><path d="M21 62c0-22 34-22 34 0z"/><path d="M63 62c0-22 34-22 34 0z"/><path d="M143 62c0-22 34-22 34 0z"/><path d="M185 62c0-22 34-22 34 0z"/></g>
+                <g fill="var(--orig)"><circle cx="38" cy="33" r="7.5"/><circle cx="80" cy="33" r="7.5"/><circle cx="160" cy="33" r="7.5"/><circle cx="202" cy="33" r="7.5"/></g>
+                <text x="59" y="77" text-anchor="middle">Ticked</text><text x="181" y="77" text-anchor="middle">Unticked</text>
+              </svg>
+              <span>Puts the background of your photo back behind the people. Unticked, the AI’s background stays.</span>
+              <span class="tipkey"><span><i style="background:var(--orig)"></i>from a photo</span><span><i style="background:var(--ai)"></i>drawn by the AI</span></span>
+            </span></span>
+        </div>
+        <div class="optrow" data-mode="visitor">
+          <label class="opt"><input type="checkbox" id="visitor-face" checked>Use the added people’s real faces</label>
+          <span class="info"><button type="button" aria-label="About “Use the added people’s real faces”" aria-describedby="tip-visitor-face"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6M12 7.5v.01"/></svg></button>
+            <span class="tip" role="tooltip" id="tip-visitor-face">
+              <svg viewBox="0 0 240 82" aria-hidden="true">
+                <rect x="4" y="4" width="110" height="58" rx="5" fill="var(--sunken)" stroke="var(--line-strong)" stroke-width="1.5"/>
+                <rect x="126" y="4" width="110" height="58" rx="5" fill="var(--sunken)" stroke="var(--line-strong)" stroke-width="1.5"/>
+                <rect x="12" y="12" width="28" height="30" rx="3" fill="var(--orig-soft)" stroke="var(--orig)"/>
+                <g fill="var(--orig)"><circle cx="26" cy="24" r="5"/><path d="M17 42c0-11 18-11 18 0z"/><circle cx="84" cy="33" r="9"/></g>
+                <path d="M45 28h22m-5-5 5 5-5 5" fill="none" stroke="var(--orig)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                <g opacity=".45"><rect x="134" y="12" width="28" height="30" rx="3" fill="var(--orig-soft)" stroke="var(--orig)"/>
+                  <g fill="var(--orig)"><circle cx="148" cy="24" r="5"/><path d="M139 42c0-11 18-11 18 0z"/></g></g>
+                <g fill="var(--ai)"><path d="M68 62c0-20 32-20 32 0z"/><path d="M190 62c0-20 32-20 32 0z"/><circle cx="206" cy="33" r="9"/></g>
+                <text x="59" y="77" text-anchor="middle">Ticked</text><text x="181" y="77" text-anchor="middle">Unticked</text>
+              </svg>
+              <span>Replaces each face the AI drew with the face from their photo.</span>
+              <span class="tipkey"><span><i style="background:var(--orig)"></i>from a photo</span><span><i style="background:var(--ai)"></i>drawn by the AI</span></span>
+            </span></span>
+        </div>
+        <div class="optrow" data-mode="scene" hidden>
+          <label class="opt"><input type="checkbox" id="grade" checked>Match people to the new lighting</label>
+          <span class="info"><button type="button" aria-label="About “Match people to the new lighting”" aria-describedby="tip-grade"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6M12 7.5v.01"/></svg></button>
+            <span class="tip" role="tooltip" id="tip-grade">
+              <svg viewBox="0 0 240 82" aria-hidden="true">
+                <rect x="4" y="4" width="110" height="58" rx="5" fill="var(--ai-soft)" stroke="var(--ai)" stroke-width="1.5"/>
+                <rect x="126" y="4" width="110" height="58" rx="5" fill="var(--ai-soft)" stroke="var(--ai)" stroke-width="1.5"/>
+                <defs><pattern id="tinted" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="var(--orig)"/><rect width="2.2" height="5" fill="var(--ai)"/></pattern></defs>
+                <g fill="url(#tinted)"><circle cx="38" cy="33" r="7.5"/><path d="M21 62c0-22 34-22 34 0z"/><circle cx="80" cy="33" r="7.5"/><path d="M63 62c0-22 34-22 34 0z"/></g>
+                <g fill="var(--orig)"><circle cx="160" cy="33" r="7.5"/><path d="M143 62c0-22 34-22 34 0z"/><circle cx="202" cy="33" r="7.5"/><path d="M185 62c0-22 34-22 34 0z"/></g>
+                <text x="59" y="77" text-anchor="middle">Ticked</text><text x="181" y="77" text-anchor="middle">Unticked</text>
+              </svg>
+              <span>Tints the people from your photo to the colours of the edited scene. Unticked, they are put back exactly as photographed.</span>
+              <span class="tipkey"><span><i style="background:var(--orig)"></i>from a photo</span><span><i style="background:var(--ai)"></i>drawn by the AI</span></span>
+            </span></span>
+        </div>
         <details data-keep="people"><summary>Advanced</summary>
           <label>Blended edge around added people: <output id="band-out">1.2%</output> of the diagonal
             <input type="range" id="band" min="0" max="4" step="0.2" value="1.2"></label>
@@ -323,24 +406,23 @@ footer a:hover{color:var(--text)}
       <div id="results" hidden>
         <section class="panel" aria-label="Pictures">
           <div class="vbar">
-            <div class="group"><span id="left-title">Left</span>
-              <div class="seg" role="group" aria-labelledby="left-title">
-                <button type="button" data-left="original" aria-pressed="true">Original</button>
-                <button type="button" data-left="generative" aria-pressed="false">AI draft</button>
-              </div></div>
-            <div class="group"><span id="right-title">Right</span>
-              <div class="seg" role="group" aria-labelledby="right-title">
-                <button type="button" data-right="result" aria-pressed="true">Result</button>
-                <button type="button" data-right="region" aria-pressed="false">AI areas</button>
-                <button type="button" data-right="background" aria-pressed="false" hidden>Background change</button>
-              </div></div>
-            <span class="grow"></span>
+            <label class="group"><span>Left</span>
+              <select id="pick-left">
+                <option value="original">Original</option>
+                <option value="generative" selected>AI draft</option>
+              </select></label>
             <div class="seg icons" role="group" aria-label="Layout">
               <button type="button" data-layout="slider" aria-pressed="true" aria-label="Slider" title="Slider">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 2.5v19"/></svg></button>
               <button type="button" data-layout="side" aria-pressed="false" aria-label="Side by side" title="Side by side">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="7.5" height="14" rx="1.5"/><rect x="13.5" y="5" width="7.5" height="14" rx="1.5"/></svg></button>
             </div>
+            <label class="group end"><span>Right</span>
+              <select id="pick-right">
+                <option value="result" selected>Result</option>
+                <option value="region">AI areas</option>
+                <option value="background">Background change</option>
+              </select></label>
           </div>
           <div class="vstage">
             <div class="cmp" id="compare">
@@ -578,7 +660,7 @@ footer a:hover{color:var(--text)}
 </main>
 
 <footer>
-  <span>Protected Edits is part of <a href="/">Step Into the Photo</a>.</span>
+  <span>Protected Edits is part of Step Into the Photo.</span>
   <span>Face models: InsightFace, non-commercial research use.</span>
   <span class="grow"></span>
   <a href="notes.html">Field notes</a>

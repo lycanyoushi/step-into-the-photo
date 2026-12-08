@@ -150,7 +150,8 @@ const setSplit = makeSplit($('compare'));
 
 // ------------------------------------------------------------------ viewer
 // Which picture is on each side, and whether they share one frame or sit side by side.
-const view = { left: 'original', right: 'result', layout: 'slider' };
+const FIRST_VIEW = { left: 'generative', right: 'result' };
+const view = { ...FIRST_VIEW, layout: 'slider' };
 try { if (localStorage.getItem('protected-edits-layout') === 'side') view.layout = 'side'; } catch { /* private mode */ }
 
 function pictureName(key) {
@@ -173,8 +174,8 @@ function legend() {
 }
 function showView() {
   if (!last) return;
-  for (const b of document.querySelectorAll('[data-left]')) b.setAttribute('aria-pressed', String(b.dataset.left === view.left));
-  for (const b of document.querySelectorAll('[data-right]')) b.setAttribute('aria-pressed', String(b.dataset.right === view.right));
+  $('pick-left').value = view.left;
+  $('pick-right').value = view.right;
   for (const b of document.querySelectorAll('[data-layout]')) b.setAttribute('aria-pressed', String(b.dataset.layout === view.layout));
   const sides = [[view.left, 'a', '.tag.l'], [view.right, 'b', '.tag.r']];
   for (const [key, slot, tag] of sides) {
@@ -190,8 +191,8 @@ function showView() {
   $('legend').textContent = legend();
 }
 $('img-a').onload = (e) => $('compare').style.setProperty('--ar', e.target.naturalWidth / e.target.naturalHeight);
-for (const b of document.querySelectorAll('[data-left]')) b.onclick = () => { view.left = b.dataset.left; showView(); };
-for (const b of document.querySelectorAll('[data-right]')) b.onclick = () => { view.right = b.dataset.right; showView(); };
+$('pick-left').onchange = (e) => { view.left = e.target.value; showView(); };
+$('pick-right').onchange = (e) => { view.right = e.target.value; showView(); };
 for (const b of document.querySelectorAll('[data-layout]'))
   b.onclick = () => {
     view.layout = b.dataset.layout;
@@ -210,10 +211,12 @@ function render(body) {
   last = body;
   $('empty').hidden = true;
   $('results').hidden = false;
-  document.querySelector('[data-right="background"]').hidden = !body.images.background;
-  document.querySelector('[data-right="region"]').textContent = pictureName('region');
-  view.left = 'original';
-  view.right = 'result';
+  // The background picture only exists for some runs; a disabled option also covers browsers
+  // that still list a hidden one.
+  const background = $('pick-right').querySelector('[value="background"]');
+  background.hidden = background.disabled = !body.images.background;
+  $('pick-right').querySelector('[value="region"]').textContent = pictureName('region');
+  Object.assign(view, FIRST_VIEW);
   showView();
   setSplit(50);
   $('dl-protected').href = picture('result');
@@ -462,6 +465,11 @@ async function go(e) {
   }
 }
 $('form').addEventListener('submit', go);
+
+// An option's explanation opens while its info button is hovered or focused; Escape closes it.
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && document.activeElement?.closest('.info')) document.activeElement.blur();
+});
 
 // ------------------------------------------------------------------ boot
 async function start() {
