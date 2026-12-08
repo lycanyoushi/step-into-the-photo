@@ -172,9 +172,9 @@ For the full Windows setup, select a Python environment with compatible Torch an
 
 A generative editor (FLUX.1 Kontext, Qwen-Image-Edit, Gemini, …) given the photograph, the visitor and a placement usually draws the visitor well but redraws everyone else too. **Generate with AI, keep the people** in the demo setup or under **Finish** opens [the generation page](http://127.0.0.1:5181/generate.html) with the current photograph, visitor and placement. It sends them to [fal.ai](https://fal.ai) when the server was started with a `FAL_KEY` environment variable, or accepts a picture generated elsewhere. The photographs leave the machine only in the first case.
 
-The generated picture is aligned to the photograph (SIFT and a RANSAC homography), the people in both are outlined (DETR panoptic), and the visitor is the generated person who is not one of the original people, or failing that, the one whose face best matches the visitor photo. Only the visitor and a thin band around them are taken from the model; every original person the visitor does not cover keeps their original pixels exactly. With **Use the visitor’s own face**, the visitor's inner face is then replaced with their own photo, aligned on five face landmarks and Poisson-blended so it takes the scene's light. For every original person the page reports ArcFace identity similarity and pixel difference with and without protection, and for the visitor how much they resemble their photo.
+The generated picture is aligned to the photograph (SIFT and a RANSAC homography), the people in both are outlined (DETR panoptic), and the visitor is the generated person who is not one of the original people, or failing that, the one whose face best matches the visitor photo. Only the visitor and a thin band around them are taken from the model; every original person the visitor does not cover keeps their original pixels exactly. With **Use the visitor’s own face**, the visitor's face is then replaced with their own photo, aligned on five face landmarks, relit to the scene and Poisson-blended. The face goes across whole: everything inside both faces' outlines (106 landmarks each), from the jawline to the upper forehead, minus hair. Hair, ears and the outline of the head stay the model's. For every original person the page reports ArcFace identity similarity and pixel difference with and without protection, and for the visitor how much they resemble their photo.
 
-Install the three local models (about 360 MB) with `python -m server.weights --model protect`. The face detector and ArcFace come from InsightFace and are licensed for non-commercial research only. The same pipeline runs from the command line and writes the figures and `metrics.json`:
+Install the four local models (about 365 MB) with `python -m server.weights --model protect`. The face detector, the face landmarks and ArcFace come from InsightFace and are licensed for non-commercial research only. The landmark model is optional: without it the face paste falls back to a smaller region drawn from the five landmarks, brows to chin. The same pipeline runs from the command line and writes the figures and `metrics.json`:
 
 ```sh
 python -m server.protect --scene photo.jpg --visitor visitor.jpg --generated generated.png --out outputs/protect/run
@@ -193,8 +193,9 @@ fall back to the original rather than a smeared border.
 
 Two opacity guards close the artefacts live use found: the visitor's segmentation mask is closed
 and hole-filled with its interior pinned opaque, so an original person's shoe cannot ghost through
-a trouser leg; and the real-face paste stops at the inner face, trims anything inside the oval that
-is not the visitor's skin, and bounds how far the clone may move chroma. `tests/test_face_paste.py`
+a trouser leg; and the real-face paste cuts out of its region what is plainly not face in either
+picture (hair coming in from the edge, a sticker), relights the face by a ratio before cloning, and
+bounds how far the clone may move chroma. `tests/test_face_paste.py`
 and `tests/test_scene_protect.py` hold all of this to figures. The OpenAI editor now defaults to
 high quality (a blind A/B preferred it; set `OPENAI_IMAGE_QUALITY` to change it).
 

@@ -113,17 +113,26 @@ function setSlider(pct) {
 }
 $('slider').oninput = (e) => setSlider(Number(e.target.value));
 
+// Each view is a pair: what sits left of the handle and what sits right of it.
+// All three pictures share the original's frame, so any pair lines up.
 function showLayer(name) {
   if (!last) return;
   for (const b of document.querySelectorAll('.lay'))
     b.setAttribute('aria-pressed', String(b.dataset.layer === name));
-  const src = name === 'protected'
-    ? (last.images.protected_face || last.images.protected)
-    : last.images[name];
-  $('img-top').src = src;
-  const label = { protected: 'Result', generative: 'AI draft', region: 'Changed areas' }[name];
-  $('tag-right').textContent = label;
-  $('cap-layer').textContent = label.toLowerCase();
+  const im = last.images;
+  const result = im.protected_face || im.protected;
+  const [left, leftLabel, right, rightLabel] = {
+    protected: [im.original, 'Your photo', result, 'Result'],
+    generative: [im.generative, 'AI draft', result, 'Result'],
+    region: [im.original, 'Your photo', im.region, 'Changed areas'],
+  }[name];
+  $('img-base').src = left;
+  $('img-top').src = right;
+  $('tag-left').textContent = leftLabel;
+  $('tag-right').textContent = rightLabel;
+  $('cap-left').textContent = leftLabel === 'Your photo' ? 'your original photo' : 'the AI draft';
+  $('cap-layer').textContent = rightLabel === 'Result' ? 'result' : 'changed areas';
+  $('slider').setAttribute('aria-label', `compare ${leftLabel.toLowerCase()} with ${rightLabel.toLowerCase()}`);
 }
 for (const b of document.querySelectorAll('.lay')) b.onclick = () => showLayer(b.dataset.layer);
 
@@ -136,7 +145,6 @@ function render(body) {
   last = body;
   $('empty').hidden = true;
   $('results').hidden = false;
-  $('img-base').src = body.images.original;
   showLayer('protected');
   setSlider(50);
   $('slider').value = 50;
@@ -167,47 +175,67 @@ function render(body) {
       kpi(m.graded ? 'graded' : 'bit-exact', 'restoration');
     $('people-wrap').hidden = !sims.length;
     $('people').innerHTML = sims.length
-      ? `<thead><tr><th>Person</th><th>ArcFace, restored vs original</th></tr></thead>` +
+      ? `<thead><tr><th>Person</th><th>Match to their original face</th></tr></thead>` +
         sims.map((s, i) => `<tr><td>Person ${i + 1}</td><td class="good">${fmt(s, 3)}</td></tr>`).join('')
       : '';
-    $('faces-figure').hidden = true;
   } else {
     const s = m.summary || {};
-    $('badge').textContent = s.faces ? `${s.faces} faces measured` : 'people restored';
-    let line;
-    if (!m.volunteer_found) {
-      line = 'No new person was found in the generated picture, so nothing was taken from it.';
-    } else if (s.faces) {
-      const lost = s.faces_lost_by_generative ? `, and lost ${s.faces_lost_by_generative} of them entirely` : '';
-      line = `The AI moved the original faces to an average identity of ${fmt(s.mean_arcface_generative)}${lost}; protected, they stay at ${fmt(s.mean_arcface_protected)}.`;
-      const vf = m.visitor_face;
-      if (vf?.pasted && vf.arcface_after !== null)
-        line += ` The visitor, with their own face pasted back: ${fmt(vf.arcface_after)} resemblance to their photo.`;
-      else if (vf && vf.pasted === false && vf.reason)
-        line += ` Real face not pasted — ${vf.reason}.`;
-      else if (m.visitor?.arcface_protected != null)
-        line += ` The visitor resembles their photo at ${fmt(m.visitor.arcface_protected)}.`;
+    const added = m.visitors || [];
+    const pasted = added.filter((v) => v.pasted);
+    const moved = s.people_moved || 0;
+    const measured = (s.faces || 0) + added.filter((v) => v.arcface_before !== null).length;
+    $('badge').textContent = measured ? `${measured} ${measured === 1 ? 'face' : 'faces'} measured` : 'people restored';
+    const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+    const parts = [];
+    if (!m.volunteer_found && !moved) {
+      parts.push('No new person was found in the AI’s picture, so nothing was taken from it.');
     } else {
-      line = `The original people changed by ${fmt(s.mean_pixel_mad_generative, 1)} levels in the AI's picture and ${fmt(s.mean_pixel_mad_protected, 1)} protected; no face was large enough to measure identity.`;
+      if (moved) {
+        parts.push(`The AI moved or resized ${plural(moved, 'person', 'people')} who ${moved === 1 ? 'was' : 'were'} already in your photo, ` +
+          `so the result keeps the AI’s arrangement and puts ${moved === 1 ? 'their' : 'each'} real face back ` +
+          `(${s.moved_faces_restored} of ${moved} restored).`);
+      }
+      if (s.faces) {
+        const lost = s.faces_lost_by_generative ? ` (${s.faces_lost_by_generative} lost entirely)` : '';
+        parts.push(`People from your photo: match to their real face ${fmt(s.mean_arcface_generative)} in the AI draft${lost} → ${fmt(s.mean_arcface_protected)} in the result.`);
+      } else if (s.mean_pixel_mad_generative !== undefined) {
+        parts.push(`The original people changed by ${fmt(s.mean_pixel_mad_generative, 1)} levels in the AI draft and ${fmt(s.mean_pixel_mad_protected, 1)} in the result; no face was large enough to measure.`);
+      }
+      if (added.length) {
+        const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+        if (pasted.length) {
+          const before = pasted.filter((v) => v.arcface_before !== null).map((v) => v.arcface_before);
+          const after = pasted.filter((v) => v.arcface_after !== null).map((v) => v.arcface_after);
+          parts.push(`${plural(added.length, 'person', 'people')} added; ${pasted.length === added.length ? (added.length === 1 ? 'their real face was' : 'all real faces were') : `${pasted.length} real ${pasted.length === 1 ? 'face was' : 'faces were'}`} pasted in` +
+            (before.length && after.length ? ` (match ${fmt(mean(before))} → ${fmt(mean(after))}).` : '.'));
+        }
+        const kept = added.filter((v) => !v.pasted);
+        if (kept.length)
+          parts.push(`${plural(kept.length, 'added person keeps', 'added people keep')} the AI’s face: ${kept[0].reason || 'no reason recorded'}.`);
+      }
     }
-    $('headline').textContent = line;
+    $('headline').textContent = parts.join(' ');
     $('kpis').innerHTML =
       kpi(`${(100 * m.changed_area_fraction).toFixed(1)}%`, 'of the picture came from the AI') +
-      (s.faces ? kpi(fmt(s.mean_arcface_generative), 'identity, AI raw') +
-                 kpi(fmt(s.mean_arcface_protected), 'identity, protected') : '') +
+      (s.faces ? kpi(fmt(s.mean_arcface_generative), 'face match, AI draft') +
+                 kpi(fmt(s.mean_arcface_protected), 'face match, result') : '') +
+      (added.length ? kpi(`${pasted.length}/${added.length}`, 'added people with their real face') : '') +
       kpi(`${m.band_px}px`, 'blending band');
+    const how = (p) => p.moved ? (p.face_restored ? 'moved by AI · real face put back' : 'moved by AI · AI face kept')
+      : p.face_covered ? 'face behind a new person' : 'original pixels';
     const rows = (m.original_people || []).map((p) =>
-      `<tr><td>Person ${p.person}${p.face_covered ? ' (face behind visitor)' : ''}</td>
-       <td>${p.face_px ?? '–'}</td>
+      `<tr><td>Person ${p.person}</td><td>${how(p)}</td>
        <td>${p.face_px ? (p.arcface_generative === null ? 'lost' : fmt(p.arcface_generative, 3)) : '–'}</td>
        <td class="good">${fmt(p.arcface_protected, 3)}</td>
-       <td>${fmt(p.pixel_mad_generative, 1)}</td><td>${fmt(p.pixel_mad_protected, 1)}</td></tr>`).join('');
+       <td>${fmt(p.pixel_mad_generative, 1)} → ${fmt(p.pixel_mad_protected, 1)}</td></tr>`).join('') +
+      added.map((v) =>
+      `<tr><td>Added person${added.length > 1 ? ` ${v.visitor}` : ''}</td><td>${v.pasted ? 'real face pasted' : 'AI face kept'}</td>
+       <td>${fmt(v.arcface_before, 3)}</td>
+       <td class="good">${fmt(v.pasted ? v.arcface_after : v.arcface_before, 3)}</td><td>–</td></tr>`).join('');
     $('people-wrap').hidden = !rows;
     $('people').innerHTML = rows
-      ? `<thead><tr><th>Original person</th><th>Face px</th><th>Identity, AI raw</th><th>Identity, protected</th><th>Pixels moved, AI</th><th>protected</th></tr></thead>${rows}`
+      ? `<thead><tr><th>Person</th><th>What happened</th><th>Face match, AI draft</th><th>Face match, result</th><th title="Average pixel difference from your photo, on a 0–255 scale: in the AI draft, then in the result">Pixel change</th></tr></thead>${rows}`
       : '';
-    $('faces-figure').hidden = !body.images.faces;
-    if (body.images.faces) $('img-faces').src = body.images.faces;
   }
   renderFaces(body.images.people_faces || []);
   $('details').textContent = `Engine: ${engine}. Alignment: ${align}` +
@@ -216,13 +244,30 @@ function render(body) {
 }
 
 // ------------------------------------------------------------------ face check
+// One entry per person, from the server: label, kind, status, note, three face
+// crops (before / draft / result — each centred on that person's own face) and
+// two scores (match to their real face in the AI draft and in the result).
+const FACE_STATUS = {
+  kept: ['Untouched', () => 'These are the original pixels from your photo.'],
+  covered: ['Partly hidden', () => 'A new person stands in front of this face. What you can still see is your original photo.'],
+  moved: ['Moved by the AI · real face put back',
+    () => 'The AI moved or resized this person, so the body is the AI’s drawing. The face was taken from your original photo.'],
+  moved_ai_face: ['Moved by the AI · AI face kept',
+    (p) => `The AI moved or resized this person, and their real face could not be put back: ${p.note || 'the pose did not match'}.`],
+  pasted: ['Real face pasted', () => 'The body is the AI’s drawing. The face was taken from the photo you gave.'],
+  ai_face: ['AI face kept', (p) => `This face is the AI’s drawing: ${p.note || 'the real face could not be used'}.`],
+  missing: ['Not in the picture', (p) => `${p.note || 'This person was not found in the result'}.`],
+  graded: ['Original, colour-matched', () => 'Their own pixels from your photo, tinted to match the new scene.'],
+};
 let faceList = [];
 function renderFaces(list) {
   faceList = list;
   $('facecheck').hidden = !list.length;
   if (!list.length) return;
   $('facebar').innerHTML = list.map((p, i) =>
-    `<button type="button" class="lay" data-face="${i}" aria-pressed="false">Person ${p.person}</button>`).join('');
+    `<button type="button" class="facebtn" data-face="${i}" aria-pressed="false">
+       ${p.before ? `<img src="${p.before}" alt="">` : ''}
+       <span><b>${p.label}</b><small>${FACE_STATUS[p.status][0]}</small></span></button>`).join('');
   for (const b of $('facebar').querySelectorAll('button'))
     b.onclick = () => showFace(Number(b.dataset.face));
   showFace(0);
@@ -231,22 +276,37 @@ function showFace(i) {
   for (const b of $('facebar').querySelectorAll('button'))
     b.setAttribute('aria-pressed', String(Number(b.dataset.face) === i));
   const p = faceList[i];
-  const sc = (v) => (v === null || v === undefined) ? '–' : v.toFixed(3);
-  $('triptych').innerHTML =
-    `<div class="ftile"><img src="${p.original}" alt="original face, person ${p.person}">
-       <b>Original</b><span>as photographed</span></div>
-     <div class="ftile">
-       <div class="fcompare">
-         <img src="${p.generative}" alt="AI draft face, person ${p.person}">
-         <div class="top"><img src="${p.protected}" alt="protected face, person ${p.person}"></div>
-         <div class="handle"><div class="knob">⇆</div></div>
-         <span class="tag l">AI draft</span><span class="tag r">Result</span>
-         <input type="range" min="0" max="100" value="50" aria-label="compare the AI draft and the result for person ${p.person}">
+  const [title, text] = FACE_STATUS[p.status];
+  const ok = ['kept', 'moved', 'pasted', 'graded'].includes(p.status);
+  const source = p.kind === 'visitor' ? 'the photo you gave' : 'your original photo';
+  const bar = (name, v) => (v === null || v === undefined) ? '' :
+    `<div class="fbar"><span>${name}</span>
+       <div class="track"><i style="width:${Math.max(0, Math.min(1, v)) * 100}%"></i></div><b>${v.toFixed(2)}</b></div>`;
+  const compare = p.draft && p.result
+    ? `<figure class="ftile">
+         <div class="fcompare">
+           <img src="${p.draft}" alt="${p.label}: the AI draft's face">
+           <div class="top"><img src="${p.result}" alt="${p.label}: the face in the result"></div>
+           <div class="handle"><div class="knob">⇆</div></div>
+           <span class="tag l">AI draft</span><span class="tag r">Result</span>
+           <input type="range" min="0" max="100" value="50" aria-label="compare the AI draft and the result for ${p.label}">
+         </div>
+         <figcaption><b>AI draft ⇆ Result</b><span>drag the handle to compare</span></figcaption>
+       </figure>` : '';
+  $('facecard').innerHTML =
+    `<div class="fstatus ${ok ? 'ok' : 'warn'}"><b>${title}</b><span>${text(p)}</span></div>
+     <div class="triptych">
+       ${p.before ? `<figure class="ftile"><img src="${p.before}" alt="${p.label}: their real face">
+         <figcaption><b>Real face</b><span>from ${source}</span></figcaption></figure>` : ''}
+       ${compare}
+       <div class="fscores">
+         <b>Match to their real face</b>
+         ${bar('AI draft', p.score_draft)}${bar('Result', p.score_result)}
+         <span>Measured by a face-recognition model against ${source}. 1.00 is an identical face; higher is closer.</span>
        </div>
-       <b>AI draft ⇆ Result — drag to compare</b>
-       <span>identity ${sc(p.arcface_generative)} → ${sc(p.arcface_protected)} (1.0 = same person)</span>
      </div>`;
-  const fc = $('triptych').querySelector('.fcompare');
+  const fc = $('facecard').querySelector('.fcompare');
+  if (!fc) return;
   const top = fc.querySelector('.top');
   const handle = fc.querySelector('.handle');
   const set = (pct) => {  // top = Result, kept on the right of the divider

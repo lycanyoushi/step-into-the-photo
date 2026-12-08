@@ -118,12 +118,33 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .lay[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--ink)}
 .subhead{font:600 11px var(--head);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:2px 0 0}
 .facebar{display:flex;gap:8px;flex-wrap:wrap}
-.triptych{display:flex;gap:16px;flex-wrap:wrap}
-.ftile{display:grid;gap:5px;justify-items:center}
-.ftile img{width:150px;height:150px;object-fit:cover;border-radius:10px;border:1px solid var(--line);background:var(--panel-2)}
-.ftile b{font:600 12px var(--head)}
-.ftile span{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
-.fcompare{position:relative;width:208px;height:208px;border-radius:10px;overflow:hidden;
+.facebtn{display:flex;gap:9px;align-items:center;text-align:left;border:1px solid var(--line);background:var(--panel);
+  border-radius:12px;padding:5px 12px 5px 5px;cursor:pointer;color:var(--muted)}
+.facebtn img{width:40px;height:40px;border-radius:9px;object-fit:cover;background:var(--panel-2)}
+.facebtn b{display:block;font:600 13px var(--head);color:var(--ink)}
+.facebtn small{display:block;font-size:11px}
+.facebtn[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.facecard{display:grid;gap:12px}
+.fstatus{display:grid;gap:2px;padding:10px 13px;border-radius:10px;border:1px solid var(--line);
+  border-left:4px solid var(--accent);background:var(--panel-2)}
+.fstatus.warn{border-left-color:var(--band)}
+.fstatus b{font:600 13.5px var(--head)}
+.fstatus span{color:var(--muted);font-size:13px}
+.triptych{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+.ftile{display:grid;gap:6px;justify-items:center;margin:0}
+.ftile>img{width:232px;height:232px;object-fit:cover;border-radius:10px;border:1px solid var(--line);background:var(--panel-2)}
+.ftile figcaption{display:grid;justify-items:center}
+.ftile b{font:600 12.5px var(--head)}
+.ftile span{font-size:11.5px;color:var(--muted)}
+.fscores{flex:1 1 210px;min-width:210px;max-width:320px;display:grid;gap:9px;align-content:start;
+  padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2)}
+.fscores>b{font:600 12.5px var(--head)}
+.fscores>span{font-size:11.5px;color:var(--muted)}
+.fbar{display:grid;grid-template-columns:58px 1fr 34px;gap:8px;align-items:center;font-size:12px;color:var(--muted)}
+.fbar .track{height:8px;border-radius:999px;background:var(--line);overflow:hidden}
+.fbar .track i{display:block;height:100%;border-radius:999px;background:var(--accent)}
+.fbar b{font:600 12.5px var(--head);color:var(--ink);font-variant-numeric:tabular-nums;text-align:right}
+.fcompare{position:relative;width:232px;height:232px;border-radius:10px;overflow:hidden;
   border:1px solid var(--line);background:var(--panel-2);user-select:none}
 .fcompare>img,.fcompare .top img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .fcompare .top{position:absolute;inset:0;overflow:hidden}
@@ -153,7 +174,6 @@ th,td{padding:7px 12px;text-align:left;border-top:1px solid var(--line);font-siz
 thead th{border-top:0;background:var(--panel-2);font:600 11px var(--head);text-transform:uppercase;
   letter-spacing:.07em;color:var(--muted)}
 td.good{color:var(--accent);font-weight:600}
-#faces-figure img{border-radius:10px;border:1px solid var(--line)}
 #details{font-size:12.5px;color:var(--muted)}
 
 .how{display:grid;gap:16px;max-width:880px;margin:0 auto}
@@ -227,7 +247,7 @@ footer .spacer{flex:1}
         <label class="drop" id="drop-visitor" data-mode="visitor">
           <input type="file" id="visitor-file" accept="image/*" aria-label="visitor photo">
           <img id="visitor-preview" alt="">
-          <div class="txt"><b>The person to add</b><span>a clear photo, face visible</span></div>
+          <div class="txt"><b>Who to add</b><span>one photo, faces visible · one person or a few</span></div>
         </label>
         <div class="row" data-mode="visitor"><span class="note">Try:</span>
           <button type="button" class="ghost" data-sample-visitor="samples/traveler.png">The traveler</button>
@@ -241,7 +261,7 @@ footer .spacer{flex:1}
           <button type="button" class="ghost" data-sample-visitor="samples/visitors/armstrong.jpg">Armstrong</button>
         </div>
         <label class="switch" data-mode="visitor"><input type="checkbox" id="visitor-face" checked>
-          <div><b>Use their real face</b><span>paste the visitor’s own face over the AI’s version</span></div></label>
+          <div><b>Use their real face</b><span>paste each added person’s own face over the AI’s version</span></div></label>
         <label class="switch" data-mode="scene" hidden><input type="checkbox" id="grade" checked>
           <div><b>Grade people into the new look</b><span>they take the edit’s colour, identity stays measured</span></div></label>
       </div>
@@ -281,10 +301,10 @@ footer .spacer{flex:1}
       <div id="results" hidden>
         <div class="card" style="padding:14px;display:grid;gap:12px">
           <div class="layerbar" id="layerbar">
-            <span class="note">Show:</span>
-            <button class="lay" data-layer="protected" aria-pressed="true" title="The final picture — the edit, with every real person restored">Result</button>
-            <button class="lay" data-layer="generative" aria-pressed="false" title="What the AI drew before the people were restored">AI draft</button>
-            <button class="lay" data-layer="region" aria-pressed="false" title="The result, with the swapped-in areas outlined">Changed areas</button>
+            <span class="note">Compare:</span>
+            <button class="lay" data-layer="protected" aria-pressed="true" title="Your original photo against the final picture">Your photo ⇆ Result</button>
+            <button class="lay" data-layer="generative" aria-pressed="false" title="What the AI drew against the final picture, with the real people and faces put back">AI draft ⇆ Result</button>
+            <button class="lay" data-layer="region" aria-pressed="false" title="Your original photo against a map of the areas taken from the AI">Changed areas</button>
             <span class="spacer"></span>
             <a id="dl-protected" download="result.png">Download result</a>
             <a id="dl-generative" download="ai-draft.png">AI draft</a>
@@ -294,11 +314,11 @@ footer .spacer{flex:1}
             <img id="img-base" alt="original photograph">
             <div class="top"><img id="img-top" alt="edited photograph"></div>
             <div class="handle" id="handle"><div class="knob">⇆</div></div>
-            <span class="tag l">Your photo</span><span class="tag r" id="tag-right">Result</span>
+            <span class="tag l" id="tag-left">Your photo</span><span class="tag r" id="tag-right">Result</span>
             <input type="range" id="slider" min="0" max="100" value="50" aria-label="compare your photo with the result">
           </div>
-          <p class="note" style="margin:0">Drag the white handle: left of it is your original photo,
-          right of it is the <b id="cap-layer">result</b>. Pull it all the way left to see the whole result.</p>
+          <p class="note" style="margin:0">Drag the white handle: left of it is <b id="cap-left">your original photo</b>,
+          right of it is the <b id="cap-layer">result</b>. Pull it all the way left to see only the right-hand picture.</p>
         </div>
 
         <div class="card receipts">
@@ -307,13 +327,10 @@ footer .spacer{flex:1}
           <div class="kpis" id="kpis"></div>
           <div class="table-wrap" id="people-wrap"><table id="people"></table></div>
           <div id="facecheck" hidden style="display:grid;gap:10px">
-            <h3 class="subhead">Face check — before &amp; after, per person</h3>
+            <h3 class="subhead">Face check — pick a person</h3>
             <div class="facebar" id="facebar"></div>
-            <div class="triptych" id="triptych"></div>
+            <div class="facecard" id="facecard"></div>
           </div>
-          <figure id="faces-figure" style="margin:0" hidden>
-            <img id="img-faces" alt="visitor face comparison">
-          </figure>
           <p id="details"></p>
         </div>
       </div>
@@ -400,9 +417,11 @@ footer .spacer{flex:1}
         </svg></figure></div></div>
       <div class="card hstep"><div class="n">4</div><div>
         <h3>The AI keeps only its assignment</h3>
-        <p><b>Adding a person:</b> only the visitor and a thin blending band around them are kept from
-        the model; every other pixel is the original, bit for bit. <b>Restyling the scene:</b> the
-        inverse — the edit is kept everywhere, and every original person is written back over it.</p>
+        <p><b>Adding people:</b> only the new people and a thin blending band around them are kept from
+        the model; every other pixel is the original, bit for bit. The one exception is a person the
+        AI moved: its drawing of them, and of the spot they left, is kept too (step 5).
+        <b>Restyling the scene:</b> the inverse — the edit is kept everywhere, and every original
+        person is written back over it.</p>
         <p class="fine">The band is pyramid-blended and tone-matched; its width is the Advanced slider.</p>
         <figure class="fig"><svg width="470" height="138" viewBox="0 0 470 138" role="img" aria-label="adding a person keeps an original canvas with one AI patch; restyling keeps the AI canvas with original people patches">
           <rect x="14" y="22" width="190" height="88" rx="7" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="2"/>
@@ -425,6 +444,37 @@ footer .spacer{flex:1}
           <text x="361" y="126" text-anchor="middle">every real person written back</text>
         </svg></figure></div></div>
       <div class="card hstep"><div class="n">5</div><div>
+        <h3>Real faces go back on</h3>
+        <p>Two kinds of people end up drawn by the AI: the ones you <b>added</b>, and anyone from your
+        photo the AI <b>moved or resized</b> to fit the group (putting that person’s old pixels back
+        where they used to stand would leave a giant next to the newcomers). Each of them gets their
+        real face: every face in the photo you gave is matched to the figure the AI drew for that
+        person, and a moved person’s face comes from your original photo.</p>
+        <p class="fine">The whole face goes across, from the jawline to the upper forehead. Hair, ears
+        and the outline of the head stay as the AI drew them: they cannot be lined up reliably between
+        two pictures. The face is first dimmed or brightened to the scene’s light, then blended in.
+        If the AI turned the head to a different angle, the AI’s face is kept and the page says so.</p>
+        <figure class="fig"><svg width="470" height="124" viewBox="0 0 470 124" role="img" aria-label="a bright face from a photo is matched to the scene's light, then placed on the figure the AI drew">
+          <circle cx="58" cy="50" r="30" fill="#f1d9c4" stroke="var(--line)" stroke-width="2"/>
+          <circle cx="47" cy="45" r="3" fill="#3a2a22"/><circle cx="69" cy="45" r="3" fill="#3a2a22"/>
+          <path d="M46 61c8 8 16 8 24 0" fill="none" stroke="#3a2a22" stroke-width="2.2" stroke-linecap="round"/>
+          <text x="58" y="104" text-anchor="middle">their photo</text>
+          <path d="M100 50h44m0 0-7-6m7 6-7 6" stroke="var(--muted)" stroke-width="2" fill="none"/>
+          <text x="122" y="38" text-anchor="middle">match light</text>
+          <circle cx="196" cy="50" r="30" fill="#a8825f" stroke="var(--line)" stroke-width="2"/>
+          <circle cx="185" cy="45" r="3" fill="#2a1c15"/><circle cx="207" cy="45" r="3" fill="#2a1c15"/>
+          <path d="M184 61c8 8 16 8 24 0" fill="none" stroke="#2a1c15" stroke-width="2.2" stroke-linecap="round"/>
+          <text x="196" y="104" text-anchor="middle">same face, scene’s light</text>
+          <path d="M238 50h44m0 0-7-6m7 6-7 6" stroke="var(--muted)" stroke-width="2" fill="none"/>
+          <text x="260" y="38" text-anchor="middle">blend in</text>
+          <rect x="300" y="8" width="160" height="84" rx="8" fill="color-mix(in srgb,var(--band) 16%, transparent)" stroke="var(--band)" stroke-width="2"/>
+          <path d="M344 92c0-30 72-30 72 0z" fill="var(--band)" opacity=".8"/>
+          <circle cx="380" cy="42" r="19" fill="#a8825f" stroke="var(--accent)" stroke-width="3"/>
+          <circle cx="373" cy="39" r="2" fill="#2a1c15"/><circle cx="387" cy="39" r="2" fill="#2a1c15"/>
+          <path d="M373 49c5 5 9 5 14 0" fill="none" stroke="#2a1c15" stroke-width="1.8" stroke-linecap="round"/>
+          <text x="380" y="110" text-anchor="middle">AI’s body, real face</text>
+        </svg></figure></div></div>
+      <div class="card hstep"><div class="n">6</div><div>
         <h3>Grade the people into the new look</h3>
         <p>After a relight, bit-exact people would glow noon-white in a golden world. Grading fits a
         per-channel histogram map from each person’s original pixels to the model’s rendering of
@@ -451,11 +501,12 @@ footer .spacer{flex:1}
           <path d="M374 106c0-28 48-28 48 0z" fill="var(--accent)" opacity=".45"/>
           <text x="398" y="116" text-anchor="middle">same person, new light</text>
         </svg></figure></div></div>
-      <div class="card hstep"><div class="n">6</div><div>
+      <div class="card hstep"><div class="n">7</div><div>
         <h3>You get the receipts</h3>
-        <p>For every original person: ArcFace identity similarity (1.00 = untouched) and pixel
-        difference, for the AI’s raw version and for the protected one, plus the exact fraction of
-        the picture taken from the model and an outline of where. Download it all as JSON.</p>
+        <p>For every person, original or added: how closely their face matches their real one
+        (ArcFace similarity, 1.00 = identical) in the AI draft and in the result, with a
+        before-and-after slider per face. Plus the exact fraction of the picture taken from the
+        model and an outline of where. Download it all as JSON.</p>
         <p class="fine">Face models are InsightFace SCRFD + ArcFace — licensed for non-commercial
         research. Everything runs locally except the one generation call.</p>
         <figure class="fig"><svg width="430" height="128" viewBox="0 0 430 128" role="img" aria-label="a receipt listing identity 1.00 for each person, stamped verified">

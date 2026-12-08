@@ -45,9 +45,11 @@ KONTEXT_RATIOS = {"21:9": 21 / 9, "16:9": 16 / 9, "4:3": 4 / 3, "3:2": 3 / 2, "1
 def build_prompt(placement: str) -> str:
     where = placement.strip().rstrip(".") or "where a person would naturally stand"
     return (
-        "The first image is a photograph. The second image shows one person. "
-        f"Add the person from the second image into the photograph, {where}. "
-        "Keep the positions of the people in the photograph the same."
+        "The first image is a photograph. The second image shows the person, or the people, to add. "
+        f"Add everyone from the second image into the photograph, {where}. "
+        "Keep the camera framing of the photograph identical: do not zoom, crop or widen the view. "
+        "Do not move, resize or re-pose anyone already in the photograph; fit the new people around "
+        "them at a matching scale, cropped by the frame if need be. "
         "Match the photograph's lighting direction, colour, focus and grain, with a natural shadow. "
         "Do not change anything else in the photograph: keep every person already in it, "
         "their poses, clothing, and the background exactly as they are."

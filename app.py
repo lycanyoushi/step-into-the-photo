@@ -231,12 +231,13 @@ def create_app(selection="auto", removal="auto"):
                 return jsonify(error=str(exc)), 502
         try:
             result = protection.protect(scene, generated, visitor, band=band)
-            # Paste the visitor's own face onto the protected composite.
-            if visitor is not None and request.form.get("visitor_face", "1") != "0":
-                protection.add_visitor_face(result, visitor)
+            # Give every added person their own face (the photo may show several);
+            # with the switch off the faces are still paired and measured.
+            if visitor is not None:
+                protection.add_visitor_face(result, visitor,
+                                            paste=request.form.get("visitor_face", "1") != "0")
         except FileNotFoundError as exc:
             return jsonify(error=str(exc)), 503
-        strip = protection.face_strip(result)
         pasted = result.faces.get("pasted")
 
         def encode(pixels, fmt="JPEG"):
@@ -254,37 +255,37 @@ def create_app(selection="auto", removal="auto"):
                 "protected": encode(result.protected, "PNG"),
                 "protected_face": encode(pasted, "PNG") if pasted is not None else None,
                 "region": encode(protection.overlay(result)),
-                "faces": encode(strip) if strip is not None else None,
-                "people_faces": face_triptychs(result.original, result.generated,
-                                               final, result.originals, encode),
+                "people_faces": encode_checks(protection.face_checks(result, final, visitor), encode),
             },
         )
 
-    def face_triptychs(original, aligned, protected_img, masks, encode):
-        """Per person (same pairing as the metrics: the biggest face whose centre
-        is on their mask): matching crops of the original, the model's aligned
-        picture and the protected result, plus identity scores for the last two."""
-        h, w = original.shape[:2]
+    def encode_checks(rows, encode):
+        """The face check as JSON: each crop becomes a data URL (None stays None)."""
+        return [{**r, **{k: (None if r[k] is None else encode(r[k])) for k in ("before", "draft", "result")}}
+                for r in rows]
+
+    def face_triptychs(original, aligned, protected_img, masks, graded):
+        """Scene edits: per person (the biggest face whose centre is on their
+        mask), matching crops of the original, the model's aligned picture and
+        the result, plus identity scores for the last two — in the same shape
+        `protection.face_checks` returns."""
         faces = protection.detect_faces(original)
         out = []
         for i, m in enumerate(masks):
-            on = [f for f in faces
-                  if m[min(h - 1, int(f.centre[1])), min(w - 1, int(f.centre[0]))]]
-            if not on:
-                continue
-            f = max(on, key=lambda f: f.height)
-            if f.height < 16:
+            f = protection._face_on(m, faces)
+            if f is None or f.height < 16:
                 continue
             e0 = protection.embed(original, f.kps)
             eg = protection.embed(aligned, f.kps)
             ep = protection.embed(protected_img, f.kps)
             out.append({
-                "person": i + 1, "face_px": round(f.height),
-                "arcface_generative": None if e0 is None or eg is None else round(float(e0 @ eg), 3),
-                "arcface_protected": None if e0 is None or ep is None else round(float(e0 @ ep), 3),
-                "original": encode(protection.face_crop(original, f, 192)),
-                "generative": encode(protection.face_crop(aligned, f, 192)),
-                "protected": encode(protection.face_crop(protected_img, f, 192))})
+                "label": f"Person {i + 1}", "kind": "original", "status": "graded" if graded else "kept",
+                "note": None, "face_px": round(f.height),
+                "score_draft": None if e0 is None or eg is None else round(float(e0 @ eg), 3),
+                "score_result": None if e0 is None or ep is None else round(float(e0 @ ep), 3),
+                "before": protection.face_crop(original, f, 256),
+                "draft": protection.face_crop(aligned, f, 256),
+                "result": protection.face_crop(protected_img, f, 256)})
         return out
 
     def generate_scene_protected(scene, model):
@@ -323,9 +324,11 @@ def create_app(selection="auto", removal="auto"):
 
         return jsonify(
             scene_mode=True, info=info, metrics=metrics,
-            images={"original": encode(scene), "generative": encode(generated),
+            # The AI draft is sent aligned to the original's frame, so the page can
+            # slide it against the result.
+            images={"original": encode(scene), "generative": encode(aligned),
                     "protected": encode(out, "PNG"), "region": encode(overlay),
-                    "people_faces": face_triptychs(scene, aligned, out, masks, encode)})
+                    "people_faces": encode_checks(face_triptychs(scene, aligned, out, masks, grade), encode)})
 
     @app.errorhandler(ValueError)
     def invalid(error):
