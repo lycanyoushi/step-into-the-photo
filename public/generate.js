@@ -90,9 +90,9 @@ for (const b of document.querySelectorAll('[data-sample-visitor]'))
       status(`Visitor loaded: ${b.textContent}.`);
     } catch (e) { status(e.message, true); }
   };
-// The group-photo sample is local-only (never in the repo): show its chip only if present.
+// The group-photo sample is local-only (never in the repo): show the row only if it is present.
 fetch('samples/group.jpg', { method: 'HEAD' })
-  .then((r) => { if (r.ok) $('chip-group').hidden = false; })
+  .then((r) => { if (r.ok) $('scene-samples').hidden = false; })
   .catch(() => {});
 
 // ------------------------------------------------------------------ misc ui

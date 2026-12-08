@@ -231,10 +231,8 @@ footer .spacer{flex:1}
           <img id="scene-preview" alt="">
           <div class="txt"><b>Choose the photograph</b><span>drop it here · JPEG, PNG, HEIC · up to 40&nbsp;MP</span></div>
         </label>
-        <div class="row"><span class="note">Samples:</span>
-          <button type="button" class="ghost" data-sample-scene="samples/first-flight.jpg"
-            data-prompt="standing on the sand to the right, watching the aircraft">Kitty Hawk, 1903</button>
-          <button type="button" class="ghost" id="chip-group" data-sample-scene="samples/group.jpg" hidden>Your group photo</button>
+        <div class="row" id="scene-samples" hidden><span class="note">Sample:</span>
+          <button type="button" class="ghost" id="chip-group" data-sample-scene="samples/group.jpg">Your group photo</button>
         </div>
       </div>
 
@@ -249,14 +247,7 @@ footer .spacer{flex:1}
           <div class="txt"><b>Who to add</b><span>one photo, faces visible · one person or a few</span></div>
         </label>
         <div class="row" data-mode="visitor"><span class="note">Try:</span>
-          <button type="button" class="ghost" data-sample-visitor="samples/traveler.png">The traveler</button>
           <button type="button" class="ghost" data-sample-visitor="samples/visitors/hopper.jpg">Adm. Hopper</button>
-          <button type="button" class="ghost" data-sample-visitor="samples/visitors/lincoln.jpg">Lincoln</button>
-          <button type="button" class="ghost" data-sample-visitor="samples/visitors/einstein.jpg">Einstein</button>
-          <button type="button" class="ghost" data-sample-visitor="samples/visitors/tesla.jpg">Tesla</button>
-          <button type="button" class="ghost" data-sample-visitor="samples/visitors/curie.jpg">Marie Curie</button>
-          <button type="button" class="ghost" data-sample-visitor="samples/visitors/earhart.jpg">Earhart</button>
-          <button type="button" class="ghost" data-sample-visitor="samples/visitors/twain.jpg">Mark Twain</button>
           <button type="button" class="ghost" data-sample-visitor="samples/visitors/armstrong.jpg">Armstrong</button>
         </div>
         <label class="switch" data-mode="visitor"><input type="checkbox" id="visitor-face" checked>
